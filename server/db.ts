@@ -2,8 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { DatabaseSync } from 'node:sqlite';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-export const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
+const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data', 'tournament.db');
+export const DB_PATH = process.env.DATABASE_PATH
+  ? path.resolve(process.env.DATABASE_PATH)
+  : DEFAULT_DB_PATH;
+const DATA_DIR = path.dirname(DB_PATH);
+export const UPLOADS_DIR = process.env.UPLOADS_DIR
+  ? path.resolve(process.env.UPLOADS_DIR)
+  : path.resolve(DATA_DIR, 'uploads');
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -12,11 +18,11 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-const DB_PATH = path.resolve(DATA_DIR, 'tournament.db');
 export const db = new DatabaseSync(DB_PATH);
 
-// Enable WAL mode and foreign keys for concurrency & relational integrity
+// Enable WAL mode, busy timeout for concurrency, and foreign keys for relational integrity
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 export function initDatabase() {
@@ -50,6 +56,9 @@ export function initDatabase() {
       ),
       group_id TEXT NOT NULL DEFAULT '',
       match_id_label TEXT NOT NULL DEFAULT '',
+      leader_email_status TEXT NOT NULL DEFAULT 'pending',
+      admin_email_status TEXT NOT NULL DEFAULT 'pending',
+      email_error TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -207,10 +216,19 @@ export function initDatabase() {
     );
   `);
 
-  // Safe schema migration for existing DBs missing captain_email or player roll_no
+  // Safe schema migration for existing DBs missing captain_email, email status columns, or player roll_no
   const teamCols = db.prepare('PRAGMA table_info(teams)').all() as Array<{ name: string }>;
   if (!teamCols.some((c) => c.name === 'captain_email')) {
     db.exec("ALTER TABLE teams ADD COLUMN captain_email TEXT NOT NULL DEFAULT '';");
+  }
+  if (!teamCols.some((c) => c.name === 'leader_email_status')) {
+    db.exec("ALTER TABLE teams ADD COLUMN leader_email_status TEXT NOT NULL DEFAULT 'pending';");
+  }
+  if (!teamCols.some((c) => c.name === 'admin_email_status')) {
+    db.exec("ALTER TABLE teams ADD COLUMN admin_email_status TEXT NOT NULL DEFAULT 'pending';");
+  }
+  if (!teamCols.some((c) => c.name === 'email_error')) {
+    db.exec("ALTER TABLE teams ADD COLUMN email_error TEXT NOT NULL DEFAULT '';");
   }
   const playerCols = db.prepare('PRAGMA table_info(players)').all() as Array<{ name: string }>;
   if (!playerCols.some((c) => c.name === 'roll_no')) {

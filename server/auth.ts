@@ -3,8 +3,11 @@ import bcrypt from 'bcryptjs';
 import type { Request, Response, NextFunction } from 'express';
 import { db } from './db';
 
-// Runtime-generated secret fallback if JWT_SECRET is not provided in environment
-const RUNTIME_SIGNING_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+// Runtime-generated secret fallback if SESSION_SECRET / JWT_SECRET is not provided
+const RUNTIME_SIGNING_SECRET =
+  process.env.SESSION_SECRET ||
+  process.env.JWT_SECRET ||
+  crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 // Track revoked tokens in memory for explicit logout

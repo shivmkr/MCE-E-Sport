@@ -28,13 +28,21 @@ async function runSetup() {
     process.exit(1);
   }
 
-  const email = (process.env.ADMIN_SETUP_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+  const email = (
+    process.env.ADMIN_SETUP_EMAIL ||
+    process.env.ADMIN_EMAIL ||
+    DEFAULT_ADMIN_EMAIL
+  )
+    .trim()
+    .toLowerCase();
   const name = (process.env.ADMIN_SETUP_NAME || 'Shivam Kumar (Super Admin)').trim();
-  let password = (process.env.ADMIN_SETUP_PASSWORD || '').trim();
+  let password = (process.env.ADMIN_SETUP_PASSWORD || process.env.ADMIN_PASSWORD || '').trim();
 
   if (!password) {
     if (!process.stdin.isTTY) {
-      console.error('Set ADMIN_SETUP_PASSWORD environment variable when running non-interactively.');
+      console.error(
+        'Set ADMIN_PASSWORD (or ADMIN_SETUP_PASSWORD) environment variable when running non-interactively.'
+      );
       process.exit(1);
     }
     password = await promptHidden(`Enter password for Super Admin (${email}, min 8 chars): `);

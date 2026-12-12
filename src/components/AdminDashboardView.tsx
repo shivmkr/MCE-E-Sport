@@ -30,6 +30,7 @@ import {
 } from '../types';
 import {
   apiFetch,
+  buildApiUrl,
   formatINR,
   formatPaymentStatusLabel,
   formatRegistrationStatusLabel,
@@ -325,7 +326,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const handleViewScreenshot = async (paymentId: number) => {
     if (!token) return;
     try {
-      const response = await fetch(`/api/admin/payments/${paymentId}/screenshot`, {
+      const response = await fetch(buildApiUrl(`/api/admin/payments/${paymentId}/screenshot`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!response.ok) {
@@ -347,7 +348,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         gameFilter === 'all'
           ? '/api/admin/registrations/export'
           : `/api/admin/registrations/export?game=${gameFilter}`;
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(buildApiUrl(url), { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error('CSV export failed');
       const blob = await res.blob();
       const link = document.createElement('a');

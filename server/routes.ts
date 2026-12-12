@@ -26,6 +26,7 @@ import {
 } from './validation';
 import {
   sendRegistrationConfirmationEmail,
+  sendNewRegistrationAdminEmail,
   sendApprovalConfirmationEmail,
   sendAdminPasswordResetEmail,
   sendSupportNotificationEmail,
@@ -172,6 +173,35 @@ function computeLeaderboard(game: 'freefire' | 'bgmi') {
 
 export function createApiRouter() {
   const router = Router();
+
+  // ==========================================
+  // PUBLIC HEALTH CHECK
+  // ==========================================
+
+  router.get('/health', (_req, res) => {
+    try {
+      const check = db.prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
+      if (!check || check.ok !== 1) {
+        return res.status(503).json({
+          status: 'error',
+          service: 'mce-esport-api',
+          database: 'unavailable',
+        });
+      }
+      return res.json({
+        status: 'ok',
+        service: 'mce-esport-api',
+        database: 'connected',
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      return res.status(503).json({
+        status: 'error',
+        service: 'mce-esport-api',
+        database: 'unavailable',
+      });
+    }
+  });
 
   // ==========================================
   // PUBLIC SETTINGS & RULES
@@ -567,25 +597,75 @@ export function createApiRouter() {
 
       db.exec('COMMIT;');
 
-      let emailSent = false;
+      const paymentStatusLabel = inlineTransactionId ? 'Under Verification' : 'Awaiting Payment';
+      const adminNotifyEmail = (
+        process.env.ADMIN_NOTIFICATION_EMAIL ||
+        settings.contact_email ||
+        'shivamkumarsv616@gmail.com'
+      ).trim();
+
+      let leaderStatus: 'sent' | 'failed' | 'not_configured' = 'not_configured';
+      let adminStatus: 'sent' | 'failed' | 'not_configured' = 'not_configured';
+      const emailErrors: string[] = [];
+
       try {
-        const emailResult = await sendRegistrationConfirmationEmail({
+        const leaderRes = await sendRegistrationConfirmationEmail({
           to: captainEmail,
           registrationId,
           teamName,
           game,
           captainName,
           entryFee: settings.entry_fee,
-          paymentStatus: inlineTransactionId ? 'Under Verification' : 'Awaiting Payment',
+          paymentStatus: paymentStatusLabel,
         });
-        emailSent = emailResult.sent;
+        leaderStatus = leaderRes.sent
+          ? 'sent'
+          : leaderRes.provider === 'none'
+          ? 'not_configured'
+          : 'failed';
+        if (leaderRes.error) emailErrors.push(`Leader: ${leaderRes.error}`);
       } catch {
-        emailSent = false;
+        leaderStatus = 'failed';
+        emailErrors.push('Leader: Delivery error');
       }
 
+      try {
+        const adminRes = await sendNewRegistrationAdminEmail({
+          adminEmail: adminNotifyEmail,
+          registrationId,
+          teamName,
+          game,
+          captainName,
+          captainEmail,
+          captainPhone,
+          college,
+          transactionId: inlineTransactionId,
+          paymentStatus: paymentStatusLabel,
+        });
+        adminStatus = adminRes.sent
+          ? 'sent'
+          : adminRes.provider === 'none'
+          ? 'not_configured'
+          : 'failed';
+        if (adminRes.error) emailErrors.push(`Admin: ${adminRes.error}`);
+      } catch {
+        adminStatus = 'failed';
+        emailErrors.push('Admin: Delivery error');
+      }
+
+      try {
+        db.prepare(
+          'UPDATE teams SET leader_email_status = ?, admin_email_status = ?, email_error = ? WHERE id = ?'
+        ).run(leaderStatus, adminStatus, emailErrors.join(' | ').slice(0, 300), teamId);
+      } catch (statusErr: any) {
+        console.warn('Unable to update email delivery status:', statusErr?.message);
+      }
+
+      const emailSent = leaderStatus === 'sent';
       return res.status(201).json({
         success: true,
         emailSent,
+        adminEmailSent: adminStatus === 'sent',
         registration: {
           registrationId,
           game,
@@ -879,6 +959,20 @@ export function createApiRouter() {
     });
   });
 
+  router.get('/leaderboard', (req, res) => {
+    const g = req.query.game;
+    if (g === 'freefire' || g === 'bgmi') {
+      return res.json({
+        game: g,
+        leaderboard: computeLeaderboard(g),
+      });
+    }
+    return res.json({
+      freefire: computeLeaderboard('freefire'),
+      bgmi: computeLeaderboard('bgmi'),
+    });
+  });
+
   router.get('/leaderboard/freefire', (_req, res) => {
     res.json({
       game: 'freefire',
@@ -1010,7 +1104,8 @@ export function createApiRouter() {
 
     // Check configured ADMIN_PASSCODE first (always overrides if configured)
     if (verifyEnvPasscode(password)) {
-      const adminEmail = email || 'shivamkumarsv616@gmail.com';
+      const adminEmail =
+        email || (process.env.ADMIN_EMAIL || 'shivamkumarsv616@gmail.com').trim().toLowerCase();
       const token = signAdminToken({
         id: 0,
         name: 'Shivam Kumar (Super Admin)',
@@ -1207,6 +1302,10 @@ export function createApiRouter() {
   });
 
   router.get('/admin/profile', requireAdmin, (req: AuthenticatedRequest, res) => {
+    res.json({ admin: req.admin });
+  });
+
+  router.get('/admin/me', requireAdmin, (req: AuthenticatedRequest, res) => {
     res.json({ admin: req.admin });
   });
 

@@ -28,7 +28,11 @@ export async function sendTransactionalEmail(params: SendEmailParams): Promise<E
   if (!to) return { sent: false, provider: 'none', error: 'Recipient missing' };
 
   const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
-  const fromAddress = (process.env.SMTP_FROM || 'College Esports Championship <shivamkumarsv616@gmail.com>').trim();
+  const fromAddress = (
+    process.env.EMAIL_FROM ||
+    process.env.SMTP_FROM ||
+    'College Esports Championship <shivamkumarsv616@gmail.com>'
+  ).trim();
 
   // Option 1: Resend HTTPS API
   if (resendApiKey) {
@@ -136,6 +140,60 @@ export async function sendRegistrationConfirmationEmail(opts: {
   return sendTransactionalEmail({
     to: opts.to,
     subject: `[${opts.registrationId}] Squad Registration Received — ${gameTitle}`,
+    text,
+    html,
+  });
+}
+
+export async function sendNewRegistrationAdminEmail(opts: {
+  adminEmail: string;
+  registrationId: string;
+  teamName: string;
+  game: 'freefire' | 'bgmi';
+  captainName: string;
+  captainEmail: string;
+  captainPhone: string;
+  college: string;
+  transactionId?: string;
+  paymentStatus: string;
+}) {
+  const gameTitle = opts.game === 'freefire' ? 'Free Fire' : 'BGMI';
+  const safeTeam = escapeHtml(opts.teamName);
+  const safeId = escapeHtml(opts.registrationId);
+  const safeCaptain = escapeHtml(opts.captainName);
+  const safeEmail = escapeHtml(opts.captainEmail);
+  const safePhone = escapeHtml(opts.captainPhone);
+  const safeCollege = escapeHtml(opts.college);
+  const safeTx = escapeHtml(opts.transactionId || 'Not submitted yet');
+
+  const text = [
+    `New Squad Registration — ${gameTitle}`,
+    '',
+    `Registration ID: ${opts.registrationId}`,
+    `Team Name: ${opts.teamName}`,
+    `Captain: ${opts.captainName} (${opts.captainPhone})`,
+    `Leader Email: ${opts.captainEmail}`,
+    `College: ${opts.college}`,
+    `Payment UTR: ${opts.transactionId || 'Not submitted yet'}`,
+    `Payment Status: ${opts.paymentStatus}`,
+  ].join('\n');
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;background:#080B14;color:#FFFFFF;padding:24px;border-radius:12px;">
+      <h2 style="color:#A78BFA;margin:0 0 12px;">New ${gameTitle} Registration (${safeId})</h2>
+      <p><strong>Team:</strong> ${safeTeam}<br/>
+      <strong>Captain:</strong> ${safeCaptain} (${safePhone})<br/>
+      <strong>Email:</strong> ${safeEmail}<br/>
+      <strong>College:</strong> ${safeCollege}<br/>
+      <strong>Transaction / UTR:</strong> <code>${safeTx}</code><br/>
+      <strong>Status:</strong> ${escapeHtml(opts.paymentStatus)}</p>
+    </div>
+  `;
+
+  return sendTransactionalEmail({
+    to: opts.adminEmail,
+    replyTo: opts.captainEmail,
+    subject: `[New Team] ${opts.registrationId} — ${opts.teamName} (${gameTitle})`,
     text,
     html,
   });

@@ -8,9 +8,9 @@ interface HomeViewProps {
   onNavigate: (page: AppPage, options?: { game?: GameKey }) => void;
 }
 
-const HERO_IMG = '/src/assets/images/hero_esports_arena_1797091909798.jpg';
-const FF_IMG = '/src/assets/images/game_freefire_card_1797091910480.jpg';
-const BGMI_IMG = '/src/assets/images/game_bgmi_card_1797091910399.jpg';
+import HERO_IMG from '../assets/images/hero_esports_arena_1797091909798.jpg';
+import FF_IMG from '../assets/images/game_freefire_card_1797091910480.jpg';
+import BGMI_IMG from '../assets/images/game_bgmi_card_1797091910399.jpg';
 
 function useCountdown(targetIso: string | undefined) {
   const [text, setText] = useState('');
