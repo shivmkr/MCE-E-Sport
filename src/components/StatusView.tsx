@@ -1,0 +1,226 @@
+import React, { useState } from 'react';
+import { AlertCircle, Search } from 'lucide-react';
+import { AppPage, StatusLookupResult } from '../types';
+import {
+  apiFetch,
+  formatPaymentStatusLabel,
+  formatRegistrationStatusLabel,
+} from '../utils/api';
+
+interface StatusViewProps {
+  initialRegId?: string;
+  onNavigate: (page: AppPage, options?: { regId?: string }) => void;
+}
+
+export const StatusView: React.FC<StatusViewProps> = ({ initialRegId = '', onNavigate }) => {
+  const [registrationId, setRegistrationId] = useState(initialRegId);
+  const [captainPhone, setCaptainPhone] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<StatusLookupResult | null>(null);
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setResult(null);
+    setLoading(true);
+    try {
+      const data = await apiFetch<StatusLookupResult>('/api/registrations/lookup', {
+        method: 'POST',
+        body: JSON.stringify({
+          registrationId: registrationId.trim().toUpperCase(),
+          captainPhone: captainPhone.trim(),
+        }),
+      });
+      setResult(data);
+    } catch (err: any) {
+      setError(err.message || 'Unable to locate registration record.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <div className="space-y-2 border-b border-white/10 pb-6">
+        <div className="text-xs font-medium text-[#A78BFA]">
+          Protected Verification · Captain Phone Required
+        </div>
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
+          Check Registration Status
+        </h1>
+        <p className="text-sm text-[#9CA3AF]">
+          Enter your Registration ID and the captain&apos;s mobile number to check payment verification,
+          team approval, and assigned match schedules.
+        </p>
+      </div>
+
+      <form onSubmit={handleLookup} className="bg-esports-card rounded-2xl p-6 sm:p-8 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-[#9CA3AF]">Registration ID *</span>
+            <input
+              type="text"
+              required
+              maxLength={12}
+              value={registrationId}
+              onChange={(e) => setRegistrationId(e.target.value.toUpperCase())}
+              placeholder="FF001 or BG001"
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-[#9CA3AF]">Captain Mobile Number *</span>
+            <input
+              type="tel"
+              required
+              maxLength={13}
+              value={captainPhone}
+              onChange={(e) => setCaptainPhone(e.target.value)}
+              placeholder="10-digit mobile number"
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+            />
+          </label>
+        </div>
+
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-sm text-[#EF4444] flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="btn-esports-primary px-6 py-3 rounded-lg text-sm font-semibold inline-flex items-center gap-2 min-h-[44px]"
+        >
+          <Search className="w-4 h-4" />
+          <span>{loading ? 'Checking...' : 'Check Status'}</span>
+        </button>
+      </form>
+
+      {result && (
+        <div className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
+            <div>
+              <div className="font-mono text-xs text-[#A78BFA]">
+                {result.registrationId} · {result.game === 'freefire' ? 'Free Fire' : 'BGMI'}
+              </div>
+              <h2 className="font-display text-2xl font-bold text-white mt-0.5">
+                {result.teamName}
+              </h2>
+              <p className="text-xs text-[#9CA3AF]">
+                {result.college} · {result.department} ({result.semester})
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+            <div className="p-4 rounded-xl bg-[#111827] border border-white/10">
+              <span className="block text-xs text-[#9CA3AF]">Payment Status</span>
+              <span
+                className={`font-semibold mt-1 block ${
+                  result.paymentStatus === 'payment_verified'
+                    ? 'text-[#22C55E]'
+                    : result.paymentStatus === 'payment_rejected'
+                    ? 'text-[#EF4444]'
+                    : 'text-white'
+                }`}
+              >
+                {formatPaymentStatusLabel(result.paymentStatus)}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#111827] border border-white/10">
+              <span className="block text-xs text-[#9CA3AF]">Approval Status</span>
+              <span
+                className={`font-semibold mt-1 block ${
+                  result.registrationStatus === 'approved'
+                    ? 'text-[#22C55E]'
+                    : result.registrationStatus === 'rejected' || result.registrationStatus === 'disqualified'
+                    ? 'text-[#EF4444]'
+                    : 'text-white'
+                }`}
+              >
+                {formatRegistrationStatusLabel(result.registrationStatus)}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#111827] border border-white/10">
+              <span className="block text-xs text-[#9CA3AF]">Assigned Match Group</span>
+              <span className="font-mono font-semibold text-white mt-1 block">
+                {result.groupId || 'Pending Assignment'}
+              </span>
+            </div>
+          </div>
+
+          {result.paymentSummary?.note && (
+            <div className="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444]">
+              Admin Payment Note: {result.paymentSummary.note}
+            </div>
+          )}
+
+          {/* Safe roster display (IGN + UID only; never private phone numbers) */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
+              Registered Squad Lineup
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {result.players.map((p) => (
+                <div
+                  key={p.slot}
+                  className="p-3.5 rounded-xl bg-[#111827] border border-white/10 flex items-center justify-between text-xs"
+                >
+                  <div>
+                    <span className="text-[#9CA3AF]">P{p.slot} · </span>
+                    <span className="font-semibold text-white">{p.inGameName}</span>
+                  </div>
+                  <span className="font-mono text-[#A78BFA]">{p.gameUid}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Match Schedule when approved & published */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
+              Assigned Match Schedule
+            </h3>
+            {result.registrationStatus !== 'approved' ? (
+              <p className="text-xs text-[#9CA3AF]">
+                Match room details appear once your payment is verified and your team is approved.
+              </p>
+            ) : result.matches.length === 0 ? (
+              <p className="text-xs text-[#9CA3AF]">
+                No matches assigned yet. Check back after the organizing committee publishes group lobbies.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {result.matches.map((m) => (
+                  <div
+                    key={m.id}
+                    className="p-4 rounded-xl bg-[#111827] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-semibold text-white">
+                        Match #{m.matchNumber} · {m.groupId}
+                      </span>
+                      {m.instructions && (
+                        <p className="text-[#9CA3AF] mt-1">{m.instructions}</p>
+                      )}
+                    </div>
+                    <div className="font-mono text-[#A78BFA] shrink-0">
+                      {m.matchDate} · {m.matchTime} ({m.status})
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

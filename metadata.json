@@ -1,0 +1,6 @@
+{
+  "name": "TypeWise",
+  "description": "Touch typing platform inspired by Typing.com featuring interactive lessons with finger guides, on-screen keyboard, timed tests with printable certificates, arcade typing games, and problem key analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

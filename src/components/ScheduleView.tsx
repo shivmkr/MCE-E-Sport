@@ -1,0 +1,165 @@
+import React, { useEffect, useState } from 'react';
+import { Calendar, Clock, RefreshCw } from 'lucide-react';
+import { GameKey, MatchScheduleItem } from '../types';
+import { apiFetch } from '../utils/api';
+
+interface ScheduleViewProps {
+  initialGame?: GameKey;
+}
+
+export const ScheduleView: React.FC<ScheduleViewProps> = ({ initialGame = 'freefire' }) => {
+  const [activeGame, setActiveGame] = useState<GameKey>(initialGame);
+  const [matches, setMatches] = useState<MatchScheduleItem[]>([]);
+  const [published, setPublished] = useState(true);
+  const [loading, setLoading] = useState(true);
+
+  const loadMatches = async (g: GameKey) => {
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ published: boolean; matches: MatchScheduleItem[] }>(
+        `/api/matches?game=${g}`
+      );
+      setPublished(res.published);
+      setMatches(res.matches || []);
+    } catch {
+      setMatches([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMatches(activeGame);
+  }, [activeGame]);
+
+  const statusBadgeColor = (status: MatchScheduleItem['status']) => {
+    switch (status) {
+      case 'live':
+        return 'text-[#22C55E]';
+      case 'completed':
+        return 'text-[#A78BFA]';
+      case 'postponed':
+        return 'text-[#EF4444]';
+      default:
+        return 'text-[#3B82F6]';
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/10 pb-6">
+        <div>
+          <div className="text-xs font-medium text-[#A78BFA]">
+            Official Lobby Timetable · Published by Administrators
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
+            Match Schedule
+          </h1>
+          <p className="text-sm text-[#9CA3AF] mt-1">
+            Separate lobby schedules for Free Fire and BGMI squads.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#111827] border border-white/10">
+            {(['freefire', 'bgmi'] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setActiveGame(g)}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors min-h-[40px] ${
+                  activeGame === g
+                    ? 'btn-esports-primary text-white'
+                    : 'btn-glass text-[#9CA3AF] hover:text-white'
+                }`}
+              >
+                {g === 'freefire' ? 'Free Fire' : 'BGMI'}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => loadMatches(activeGame)}
+            aria-label="Refresh match schedule"
+            className="btn-glass p-2.5 rounded-xl text-[#9CA3AF] hover:text-white min-h-[42px] min-w-[42px] flex items-center justify-center"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {!published ? (
+        <div className="bg-esports-card rounded-2xl p-8 text-center space-y-2">
+          <h2 className="font-display text-2xl font-bold text-white">
+            Match Schedule Not Yet Published
+          </h2>
+          <p className="text-sm text-[#9CA3AF] max-w-lg mx-auto">
+            The organizing committee will publish group assignments and match timings once team
+            registrations and payment verifications are finalized.
+          </p>
+        </div>
+      ) : loading ? (
+        <div className="space-y-4">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="h-24 rounded-2xl bg-[#111827] border border-white/10 animate-pulse" />
+          ))}
+        </div>
+      ) : matches.length === 0 ? (
+        <div className="bg-esports-card rounded-2xl p-8 text-center space-y-2">
+          <h2 className="font-display text-2xl font-bold text-white">
+            No {activeGame === 'freefire' ? 'Free Fire' : 'BGMI'} Matches Scheduled Yet
+          </h2>
+          <p className="text-sm text-[#9CA3AF]">
+            Check back soon for upcoming lobby dates and times.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {matches.map((m) => (
+            <article
+              key={m.id}
+              className="bg-esports-card bg-esports-card-hover rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+            >
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-medium text-[#A78BFA]">
+                    {m.game === 'freefire' ? 'Free Fire' : 'BGMI'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono text-white">{m.groupId}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className={`font-semibold uppercase ${statusBadgeColor(m.status)}`}>
+                    {m.status}
+                  </span>
+                </div>
+                <h2 className="font-display text-2xl font-bold text-white">
+                  Match #{m.matchNumber}
+                </h2>
+                {m.instructions && (
+                  <p className="text-xs sm:text-sm text-[#9CA3AF]">{m.instructions}</p>
+                )}
+                {m.participatingTeams.length > 0 && (
+                  <p className="text-xs font-mono text-[#9CA3AF]">
+                    Teams: {m.participatingTeams.join(', ')}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex sm:flex-row md:flex-col items-start md:items-end gap-4 md:gap-1.5 shrink-0 text-sm">
+                <div className="flex items-center gap-2 text-white font-mono">
+                  <Calendar className="w-4 h-4 text-[#8B5CF6]" />
+                  <span>{m.matchDate}</span>
+                </div>
+                <div className="flex items-center gap-2 text-[#9CA3AF] font-mono">
+                  <Clock className="w-4 h-4 text-[#3B82F6]" />
+                  <span>{m.matchTime}</span>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
