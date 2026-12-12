@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import {
   AppPage,
   GameKey,
@@ -185,6 +186,7 @@ export function App() {
       </main>
 
       <Footer settings={settings} onNavigate={handleNavigate} />
+      <SpeedInsights />
     </div>
   );
 }
