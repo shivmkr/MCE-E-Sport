@@ -78,16 +78,46 @@ export function isAuthorizedAdminUser(user: User | null): boolean {
   );
 }
 
-export async function signInAdminWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  if (!isAuthorizedAdminUser(result.user)) {
-    const signedEmail = result.user?.email || 'this account';
-    await signOut(auth).catch(() => {});
-    throw new Error(
-      `Access denied for ${signedEmail}. Only the verified Super Admin account (${SUPER_ADMIN_EMAIL}) is authorized to manage this tournament.`
-    );
+function formatFirebaseAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  const message = err instanceof Error ? err.message : String(err || '');
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Domain "${host}" is not authorized in Firebase Auth. Open Firebase Console (mce-e-sport) → Authentication → Settings → Authorized domains and add "${host}".`;
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is currently disabled in Firebase Console (mce-e-sport). Open Authentication → Sign-in method and enable the Google provider.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google Sign-In popup. Please allow popups for this site (or open the site in a new browser tab) and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'The Google Sign-In popup was closed before finishing. Please click "Sign In with Google" again and complete sign-in.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting Google Sign-In. Please check your internet connection and try again.';
+    default:
+      return message || 'Unable to sign in with Google.';
   }
-  return result.user;
+}
+
+export async function signInAdminWithGoogle(): Promise<User> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    if (!isAuthorizedAdminUser(result.user)) {
+      const signedEmail = result.user?.email || 'this account';
+      await signOut(auth).catch(() => {});
+      throw new Error(
+        `Access denied for ${signedEmail}. Only the verified Super Admin account (${SUPER_ADMIN_EMAIL}) is authorized to manage this tournament.`
+      );
+    }
+    return result.user;
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code) {
+      throw new Error(formatFirebaseAuthError(err));
+    }
+    throw err;
+  }
 }
 
 export async function signOutAdmin(): Promise<void> {

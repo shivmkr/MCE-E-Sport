@@ -279,22 +279,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser && isAuthorizedAdminUser(fbUser)) {
+        setAdminUser({
+          id: 1,
+          name: fbUser.displayName || 'Shivam Kumar',
+          email: fbUser.email || SUPER_ADMIN_EMAIL,
+          role: 'super_admin',
+        });
+        setAuthError('');
         try {
           await ensureAdminSeeded({
             uid: fbUser.uid,
             email: fbUser.email || SUPER_ADMIN_EMAIL,
             displayName: fbUser.displayName,
           });
-          setAdminUser({
-            id: 1,
-            name: fbUser.displayName || 'Shivam Kumar',
-            email: fbUser.email || SUPER_ADMIN_EMAIL,
-            role: 'super_admin',
-          });
-          setAuthError('');
         } catch (err: any) {
-          setAuthError(extractErrMsg(err, 'Failed to initialize admin permissions.'));
-          setAdminUser(null);
+          showToast('err', extractErrMsg(err, 'Notice: default tournament seed could not be initialized automatically.'));
         }
       } else if (fbUser) {
         setAuthError(
@@ -324,7 +323,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setAuthError('');
     setAuthLoading(true);
     try {
-      await signInAdminWithGoogle();
+      const fbUser = await signInAdminWithGoogle();
+      if (isAuthorizedAdminUser(fbUser)) {
+        try {
+          await ensureAdminSeeded({
+            uid: fbUser.uid,
+            email: fbUser.email || SUPER_ADMIN_EMAIL,
+            displayName: fbUser.displayName,
+          });
+        } catch (seedErr: any) {
+          showToast('err', extractErrMsg(seedErr, 'Notice: default tournament seed could not be initialized automatically.'));
+        }
+        setAdminUser({
+          id: 1,
+          name: fbUser.displayName || 'Shivam Kumar',
+          email: fbUser.email || SUPER_ADMIN_EMAIL,
+          role: 'super_admin',
+        });
+      }
     } catch (err: any) {
       setAuthError(extractErrMsg(err, 'Unable to sign in with Google.'));
     } finally {
