@@ -75,11 +75,19 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), 'dist');
+    const cwdDistPath = path.resolve(process.cwd(), 'dist');
+    const distPath = fs.existsSync(path.join(cwdDistPath, 'index.html'))
+      ? cwdDistPath
+      : path.resolve(__dirname);
+
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
     }
-    app.get('*', (_req, res) => {
+
+    app.get('*', (req, res) => {
+      if (req.path === '/api' || req.path.startsWith('/api/')) {
+        return res.status(404).json({ error: 'API endpoint not found.' });
+      }
       const indexPath = path.join(distPath, 'index.html');
       if (!fs.existsSync(indexPath)) {
         return res.status(503).send('Frontend build not found. Run npm run build first.');

@@ -1,4 +1,9 @@
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const rawApiBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const isUnsafeProdBase =
+  import.meta.env.PROD &&
+  /^https?:\/\/(localhost|127\.0\.0\.1|.*-.*\.run\.app)(:\d+)?$/i.test(rawApiBase);
+
+export const API_BASE_URL = isUnsafeProdBase ? '' : rawApiBase;
 
 export function buildApiUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
