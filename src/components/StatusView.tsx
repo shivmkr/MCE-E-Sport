@@ -2,10 +2,10 @@ import React, { useState } from 'react';
 import { AlertCircle, Search } from 'lucide-react';
 import { AppPage, PublicSettings, StatusLookupResult } from '../types';
 import {
-  apiFetch,
   formatPaymentStatusLabel,
   formatRegistrationStatusLabel,
 } from '../utils/api';
+import { lookupRegistrationStatus } from '../services/tournamentStore';
 
 interface StatusViewProps {
   settings?: PublicSettings | null;
@@ -35,13 +35,7 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
     setResult(null);
     setLoading(true);
     try {
-      const data = await apiFetch<StatusLookupResult>('/api/registrations/lookup', {
-        method: 'POST',
-        body: JSON.stringify({
-          registrationId: registrationId.trim().toUpperCase(),
-          captainPhone: captainPhone.trim(),
-        }),
-      });
+      const data = await lookupRegistrationStatus(registrationId, captainPhone);
       setResult(data);
     } catch (err: any) {
       setError(err.message || 'Unable to locate registration record.');

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AlertCircle, CheckCircle2, CreditCard, Lock, Upload, Users } from 'lucide-react';
 import { AppPage, GameConfig, GameKey, PublicSettings, RegistrationReceipt } from '../types';
-import { apiFetch, buildApiUrl } from '../utils/api';
+import { submitRegistrationToFirebase } from '../services/tournamentStore';
 
 interface RegistrationViewProps {
   settings: PublicSettings | null;
@@ -328,58 +328,40 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
         phone: idx === 0 ? cleanPhone : '',
       }));
 
-      let response: { success: boolean; registration: RegistrationReceipt };
-
-      if (screenshotFile) {
-        const formData = new FormData();
-        formData.append('game', selectedGame.slug);
-        formData.append('teamName', teamName.trim());
-        formData.append('captainName', captainName.trim());
-        formData.append('captainEmail', cleanEmail);
-        formData.append('captainPhone', cleanPhone);
-        formData.append('college', college.trim());
-        formData.append('department', department.trim());
-        formData.append('semester', semester.trim());
-        formData.append('players', JSON.stringify(cleanPlayers));
-        formData.append('customResponses', JSON.stringify(customResponses));
-        formData.append('agreements', JSON.stringify(agreements));
-        formData.append('transactionId', cleanTx);
-        formData.append('paymentDate', paymentDate);
-        formData.append('screenshot', screenshotFile);
-
-        response = await apiFetch<{ success: boolean; registration: RegistrationReceipt }>(
-          '/api/registrations',
-          {
-            method: 'POST',
-            body: formData,
-          }
-        );
-      } else {
-        response = await apiFetch<{ success: boolean; registration: RegistrationReceipt }>(
-          '/api/registrations',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              game: selectedGame.slug,
-              teamName: teamName.trim(),
-              captainName: captainName.trim(),
-              captainEmail: cleanEmail,
-              captainPhone: cleanPhone,
-              college: college.trim(),
-              department: department.trim(),
-              semester: semester.trim(),
-              players: cleanPlayers,
-              customResponses,
-              agreements,
-              transactionId: cleanTx,
-              paymentDate: cleanTx ? paymentDate : '',
-            }),
-          }
-        );
+      const labeledCustomResponses: Record<string, string> = {};
+      for (const field of selectedGame.customFields || []) {
+        const val = String(customResponses[field.id] || '').trim();
+        if (val) {
+          labeledCustomResponses[field.label || field.id] = val;
+        }
       }
-      onSuccess(response.registration);
+
+      const receipt = await submitRegistrationToFirebase({
+        gameConfig: selectedGame,
+        teamName: teamName.trim(),
+        captainName: captainName.trim(),
+        captainEmail: cleanEmail,
+        captainPhone: cleanPhone,
+        college: college.trim(),
+        department: department.trim(),
+        semester: semester.trim(),
+        players: cleanPlayers,
+        customResponses: labeledCustomResponses,
+        agreements,
+        transactionId: cleanTx,
+        paymentDate,
+        screenshotFile,
+      });
+      onSuccess(receipt);
     } catch (err: any) {
-      setError(err.message || 'Unable to submit registration.');
+      let msg = err?.message || 'Unable to submit registration.';
+      try {
+        const parsed = JSON.parse(msg);
+        if (parsed && typeof parsed.error === 'string') msg = parsed.error;
+      } catch {
+        // Not JSON error
+      }
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -734,7 +716,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
           <div className="rounded-xl bg-[#111827] border border-white/10 p-5 flex flex-col sm:flex-row items-center gap-6">
             {hasCustomQr && settings?.paymentInfo?.qrImageUrl ? (
               <img
-                src={buildApiUrl(settings.paymentInfo.qrImageUrl)}
+                src={settings.paymentInfo.qrImageUrl}
                 alt="Official Tournament Payment QR Code"
                 onError={() => setQrLoadError(true)}
                 className="w-40 h-40 rounded-xl bg-white p-1.5 object-contain shrink-0 border border-white/20"

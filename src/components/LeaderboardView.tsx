@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Trophy } from 'lucide-react';
 import { GameKey, LeaderboardEntry, PublicSettings } from '../types';
-import { apiFetch } from '../utils/api';
+import { fetchPublicLeaderboard } from '../services/tournamentStore';
 
 interface LeaderboardViewProps {
   settings?: PublicSettings | null;
@@ -27,10 +27,8 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ settings, init
   const loadLeaderboard = async (g: GameKey) => {
     setLoading(true);
     try {
-      const res = await apiFetch<{ game: GameKey; leaderboard: LeaderboardEntry[] }>(
-        `/api/leaderboard/${encodeURIComponent(g)}`
-      );
-      setRows(res.leaderboard || []);
+      const rowsData = await fetchPublicLeaderboard(g);
+      setRows(rowsData);
     } catch {
       setRows([]);
     } finally {
@@ -50,8 +48,6 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ settings, init
 
   useEffect(() => {
     loadLeaderboard(activeGame);
-    const interval = setInterval(() => loadLeaderboard(activeGame), 30000);
-    return () => clearInterval(interval);
   }, [activeGame]);
 
   return (

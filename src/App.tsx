@@ -6,7 +6,7 @@ import {
   PublicSettings,
   RegistrationReceipt,
 } from './types';
-import { apiFetch } from './utils/api';
+import { fetchPublicSettings } from './services/tournamentStore';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { HomeView } from './components/HomeView';
@@ -70,7 +70,7 @@ export function App() {
 
   const loadSettings = useCallback(async () => {
     try {
-      const data = await apiFetch<PublicSettings>('/api/settings/public');
+      const data = await fetchPublicSettings();
       setSettings(data);
     } catch (err) {
       console.error('Failed to load tournament settings:', err);

@@ -1,0 +1,558 @@
+{
+  "entities": {
+    "TestConnection": {
+      "title": "TestConnection",
+      "description": "Read-only connection verification document.",
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" }
+      }
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized tournament administrator profile allowlist entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "createdAt", "updatedAt"]
+    },
+    "TournamentSettings": {
+      "title": "TournamentSettings",
+      "description": "Public tournament governance settings including dates, venue, fees, prize rules, UPI instructions, and customization flag.",
+      "type": "object",
+      "properties": {
+        "tournamentName": { "type": "string", "maxLength": 120 },
+        "entryFee": { "type": "number" },
+        "registrationStatus": { "type": "string", "enum": ["open", "closed"] },
+        "registrationStart": { "type": "string", "maxLength": 40 },
+        "registrationEnd": { "type": "string", "maxLength": 40 },
+        "tournamentDate": { "type": "string", "maxLength": 80 },
+        "venue": { "type": "string", "maxLength": 160 },
+        "maxTeamsPerGame": { "type": "number" },
+        "allowCrossGamePlayer": { "type": "boolean" },
+        "schedulesPublished": { "type": "boolean" },
+        "announcementText": { "type": "string", "maxLength": 300 },
+        "contactEmail": { "type": "string", "maxLength": 120 },
+        "contactPhone": { "type": "string", "maxLength": 30 },
+        "organizerInfo": { "type": "string", "maxLength": 200 },
+        "paymentUpiId": { "type": "string", "maxLength": 100 },
+        "paymentAccountName": { "type": "string", "maxLength": 120 },
+        "paymentInstructions": { "type": "string", "maxLength": 400 },
+        "paymentDeadline": { "type": "string", "maxLength": 80 },
+        "screenshotUploadEnabled": { "type": "boolean" },
+        "hasCustomQr": { "type": "boolean" },
+        "qrUpdatedAt": { "type": "string", "maxLength": 40 },
+        "ffPrizeConfirmed": { "type": "boolean" },
+        "ffFirstPrize": { "type": "number" },
+        "ffRunnerPrize": { "type": "number" },
+        "bgmiPrizeConfirmed": { "type": "boolean" },
+        "bgmiFirstPrize": { "type": "number" },
+        "bgmiRunnerPrize": { "type": "number" },
+        "userCustomized": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tournamentName",
+        "entryFee",
+        "registrationStatus",
+        "tournamentDate",
+        "venue",
+        "maxTeamsPerGame",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicAsset": {
+      "title": "PublicAsset",
+      "description": "Dedicated single-purpose public asset document (e.g. compressed custom payment QR image).",
+      "type": "object",
+      "properties": {
+        "assetType": { "type": "string", "enum": ["payment_qr"] },
+        "mimeType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp"] },
+        "dataUrl": { "type": "string", "maxLength": 750000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetType", "mimeType", "dataUrl", "createdAt", "updatedAt"]
+    },
+    "GameConfig": {
+      "title": "GameConfig",
+      "description": "Tournament game division configuration including squad size, entry fee, UID validation regex, and custom registration form fields.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 30 },
+        "name": { "type": "string", "maxLength": 50 },
+        "shortCode": { "type": "string", "maxLength": 4 },
+        "subtitle": { "type": "string", "maxLength": 80 },
+        "teamSize": { "type": "number" },
+        "entryFee": { "type": "number" },
+        "maxTeams": { "type": "number" },
+        "uidLabel": { "type": "string", "maxLength": 40 },
+        "uidPattern": { "type": "string", "maxLength": 120 },
+        "uidHint": { "type": "string", "maxLength": 80 },
+        "requireRollNo": { "type": "boolean" },
+        "customFields": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug",
+        "name",
+        "shortCode",
+        "teamSize",
+        "entryFee",
+        "maxTeams",
+        "uidLabel",
+        "uidPattern",
+        "requireRollNo",
+        "customFields",
+        "isActive",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScoringRule": {
+      "title": "ScoringRule",
+      "description": "Per-game placement points matrix, kill point multiplier, and tie-breaker specification.",
+      "type": "object",
+      "properties": {
+        "game": { "type": "string", "maxLength": 30 },
+        "killPointValue": { "type": "number" },
+        "placementPoints": { "type": "object" },
+        "tieBreakerRule": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["game", "killPointValue", "placementPoints", "tieBreakerRule", "createdAt", "updatedAt"]
+    },
+    "MatchSchedule": {
+      "title": "MatchSchedule",
+      "description": "Published or draft match lobby schedule.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "game": { "type": "string", "maxLength": 30 },
+        "matchNumber": { "type": "number" },
+        "groupId": { "type": "string", "maxLength": 40 },
+        "participatingTeams": { "type": "array" },
+        "matchDate": { "type": "string", "maxLength": 30 },
+        "matchTime": { "type": "string", "maxLength": 30 },
+        "instructions": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["upcoming", "live", "completed", "postponed"] },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "game",
+        "matchNumber",
+        "groupId",
+        "participatingTeams",
+        "matchDate",
+        "matchTime",
+        "status",
+        "isPublished",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RegistrationRecord": {
+      "title": "RegistrationRecord",
+      "description": "Private squad registration record containing PII (emails, mobile numbers, roll numbers, transaction UTRs). Restricted to Admin read.",
+      "type": "object",
+      "properties": {
+        "registrationId": { "type": "string", "maxLength": 20 },
+        "numericId": { "type": "number" },
+        "game": { "type": "string", "maxLength": 30 },
+        "gameName": { "type": "string", "maxLength": 50 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "captainName": { "type": "string", "maxLength": 80 },
+        "captainEmail": { "type": "string", "maxLength": 120 },
+        "captainPhone": { "type": "string", "maxLength": 20 },
+        "college": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 80 },
+        "semester": { "type": "string", "maxLength": 30 },
+        "players": { "type": "array" },
+        "customResponses": { "type": "object" },
+        "agreements": { "type": "object" },
+        "entryFee": { "type": "number" },
+        "transactionId": { "type": "string", "maxLength": 40 },
+        "paymentDate": { "type": "string", "maxLength": 30 },
+        "hasScreenshot": { "type": "boolean" },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["awaiting_payment", "payment_submitted", "under_verification", "payment_verified", "payment_rejected"]
+        },
+        "registrationStatus": {
+          "type": "string",
+          "enum": ["pending_approval", "approved", "rejected", "disqualified"]
+        },
+        "groupId": { "type": "string", "maxLength": 40 },
+        "matchIdLabel": { "type": "string", "maxLength": 40 },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "verifiedByName": { "type": "string", "maxLength": 80 },
+        "verificationDate": { "type": "string", "maxLength": 40 },
+        "lookupHash": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "registrationId",
+        "numericId",
+        "game",
+        "gameName",
+        "teamName",
+        "captainName",
+        "captainEmail",
+        "captainPhone",
+        "college",
+        "department",
+        "semester",
+        "players",
+        "customResponses",
+        "agreements",
+        "entryFee",
+        "transactionId",
+        "paymentDate",
+        "hasScreenshot",
+        "paymentStatus",
+        "registrationStatus",
+        "lookupHash",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentScreenshot": {
+      "title": "PaymentScreenshot",
+      "description": "Write-once private payment screenshot payload readable only by verified Admins.",
+      "type": "object",
+      "properties": {
+        "registrationId": { "type": "string", "maxLength": 20 },
+        "mimeType": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp"] },
+        "dataUrl": { "type": "string", "maxLength": 750000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["registrationId", "mimeType", "dataUrl", "createdAt"]
+    },
+    "PublicTeamSummary": {
+      "title": "PublicTeamSummary",
+      "description": "Zero-PII public projection of a registered team for capacity counters and live leaderboards.",
+      "type": "object",
+      "properties": {
+        "registrationId": { "type": "string", "maxLength": 20 },
+        "numericId": { "type": "number" },
+        "game": { "type": "string", "maxLength": 30 },
+        "gameName": { "type": "string", "maxLength": 50 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "college": { "type": "string", "maxLength": 120 },
+        "entryFee": { "type": "number" },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["awaiting_payment", "payment_submitted", "under_verification", "payment_verified", "payment_rejected"]
+        },
+        "registrationStatus": {
+          "type": "string",
+          "enum": ["pending_approval", "approved", "rejected", "disqualified"]
+        },
+        "groupId": { "type": "string", "maxLength": 40 },
+        "matchIdLabel": { "type": "string", "maxLength": 40 },
+        "matchesPlayed": { "type": "number" },
+        "placementPoints": { "type": "number" },
+        "killPoints": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "kills": { "type": "number" },
+        "wins": { "type": "number" },
+        "bestPlacement": { "type": "number" },
+        "playersSummary": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "registrationId",
+        "numericId",
+        "game",
+        "gameName",
+        "teamName",
+        "college",
+        "entryFee",
+        "paymentStatus",
+        "registrationStatus",
+        "matchesPlayed",
+        "placementPoints",
+        "killPoints",
+        "totalPoints",
+        "kills",
+        "wins",
+        "playersSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StatusLookup": {
+      "title": "StatusLookup",
+      "description": "Zero-PII team status projection keyed by SHA-256(registrationId:captainPhone) to prevent enumeration.",
+      "type": "object",
+      "properties": {
+        "registrationId": { "type": "string", "maxLength": 20 },
+        "game": { "type": "string", "maxLength": 30 },
+        "gameName": { "type": "string", "maxLength": 50 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "captainName": { "type": "string", "maxLength": 80 },
+        "college": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 80 },
+        "semester": { "type": "string", "maxLength": 30 },
+        "customResponses": { "type": "object" },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["awaiting_payment", "payment_submitted", "under_verification", "payment_verified", "payment_rejected"]
+        },
+        "registrationStatus": {
+          "type": "string",
+          "enum": ["pending_approval", "approved", "rejected", "disqualified"]
+        },
+        "groupId": { "type": "string", "maxLength": 40 },
+        "matchIdLabel": { "type": "string", "maxLength": 40 },
+        "playersSummary": { "type": "array" },
+        "paymentSummary": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "registrationId",
+        "game",
+        "gameName",
+        "teamName",
+        "captainName",
+        "college",
+        "department",
+        "semester",
+        "paymentStatus",
+        "registrationStatus",
+        "playersSummary",
+        "paymentSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UniqueLock": {
+      "title": "UniqueLock",
+      "description": "Atomic uniqueness lock document for team names, player UIDs, roll numbers, and UTRs.",
+      "type": "object",
+      "properties": {
+        "lockType": { "type": "string", "enum": ["team", "uid", "roll", "tx"] },
+        "game": { "type": "string", "maxLength": 30 },
+        "regId": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lockType", "game", "regId", "createdAt"]
+    },
+    "RegistrationCounter": {
+      "title": "RegistrationCounter",
+      "description": "Per-game monotonic registration sequence counter atomically tied to a new registration.",
+      "type": "object",
+      "properties": {
+        "game": { "type": "string", "maxLength": 30 },
+        "nextSeq": { "type": "number" },
+        "lastRegId": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["game", "nextSeq", "lastRegId", "createdAt", "updatedAt"]
+    },
+    "MatchResult": {
+      "title": "MatchResult",
+      "description": "Individual match placement and kill score record managed by Admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "matchId": { "type": "number" },
+        "matchNumber": { "type": "number" },
+        "groupId": { "type": "string", "maxLength": 40 },
+        "game": { "type": "string", "maxLength": 30 },
+        "teamId": { "type": "number" },
+        "registrationId": { "type": "string", "maxLength": 20 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "placement": { "type": "number" },
+        "kills": { "type": "number" },
+        "placementPoints": { "type": "number" },
+        "killPoints": { "type": "number" },
+        "totalPoints": { "type": "number" },
+        "verifiedByName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "matchId",
+        "matchNumber",
+        "groupId",
+        "game",
+        "teamId",
+        "registrationId",
+        "teamName",
+        "placement",
+        "kills",
+        "placementPoints",
+        "killPoints",
+        "totalPoints",
+        "verifiedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminPayout": {
+      "title": "AdminPayout",
+      "description": "Private prize payout tracking including payout UTR reference (Admin only).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "game": { "type": "string", "maxLength": 30 },
+        "position": { "type": "string", "enum": ["winner", "runner_up"] },
+        "teamId": { "type": "number" },
+        "registrationId": { "type": "string", "maxLength": 20 },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "prizeAmount": { "type": "number" },
+        "paymentReference": { "type": "string", "maxLength": 80 },
+        "paymentDate": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["pending", "confirmed_paid"] },
+        "verifiedByName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "game", "position", "prizeAmount", "status", "createdAt", "updatedAt"]
+    },
+    "PublicWinner": {
+      "title": "PublicWinner",
+      "description": "Zero-PII public winner and runner-up announcement projection.",
+      "type": "object",
+      "properties": {
+        "game": { "type": "string", "maxLength": 30 },
+        "position": { "type": "string", "enum": ["winner", "runner_up"] },
+        "prizeAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "confirmed_paid"] },
+        "teamName": { "type": "string", "maxLength": 60 },
+        "registrationId": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["game", "position", "prizeAmount", "status", "createdAt", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Private support inquiry submitted by students; readable only by Admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "name": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 120 },
+        "registration_id": { "type": "string", "maxLength": 20 },
+        "subject": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit log entries.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "maxLength": 128 },
+        "adminName": { "type": "string", "maxLength": 80 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminName", "action", "targetType", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/TestConnection" },
+      "description": "Connection check endpoint for startup server ping."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin access allowlist managed strictly by Super Admin."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/TournamentSettings" },
+      "description": "Tournament global settings document (public document is /settings/public)."
+    },
+    "/public_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/PublicAsset" },
+      "description": "Public binary-safe assets such as custom UPI QR image."
+    },
+    "/games/{slug}": {
+      "schema": { "$ref": "#/entities/GameConfig" },
+      "description": "Active and archived tournament games with custom form schemas."
+    },
+    "/scoring_rules/{game}": {
+      "schema": { "$ref": "#/entities/ScoringRule" },
+      "description": "Per-game scoring configuration."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchSchedule" },
+      "description": "Match schedules visible to public once published."
+    },
+    "/registrations/{regId}": {
+      "schema": { "$ref": "#/entities/RegistrationRecord" },
+      "description": "Private squad registration & payment records (PII isolated to Admins)."
+    },
+    "/payment_screenshots/{regId}": {
+      "schema": { "$ref": "#/entities/PaymentScreenshot" },
+      "description": "Private payment screenshot storage (Admin read only)."
+    },
+    "/public_teams/{regId}": {
+      "schema": { "$ref": "#/entities/PublicTeamSummary" },
+      "description": "Public non-PII squad summary and leaderboard stats."
+    },
+    "/status_lookups/{lookupHash}": {
+      "schema": { "$ref": "#/entities/StatusLookup" },
+      "description": "SHA-256 keyed zero-PII team status verification lookup."
+    },
+    "/unique_locks/{lockKey}": {
+      "schema": { "$ref": "#/entities/UniqueLock" },
+      "description": "Uniqueness lock docs preventing duplicate teams, UIDs, roll numbers, and UTRs."
+    },
+    "/counters/{gameSlug}": {
+      "schema": { "$ref": "#/entities/RegistrationCounter" },
+      "description": "Sequential registration ID counter per game."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/MatchResult" },
+      "description": "Per-match team scores managed by Admins."
+    },
+    "/payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/AdminPayout" },
+      "description": "Private prize payout records with UTR references (Admin only)."
+    },
+    "/public_winners/{winnerId}": {
+      "schema": { "$ref": "#/entities/PublicWinner" },
+      "description": "Public winner and runner-up announcement projection."
+    },
+    "/support_messages/{msgId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Student support inquiries (create public, read/update/delete Admin only)."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative action logs."
+    }
+  }
+}

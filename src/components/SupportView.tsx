@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Mail, Phone } from 'lucide-react';
 import { PublicSettings } from '../types';
-import { apiFetch } from '../utils/api';
+import { submitSupportMessage } from '../services/tournamentStore';
 
 interface SupportViewProps {
   mode: 'support' | 'legal';
@@ -30,15 +30,12 @@ export const SupportView: React.FC<SupportViewProps> = ({
     setSuccessMsg('');
     setSubmitting(true);
     try {
-      const res = await apiFetch<{ success: boolean; message: string }>('/api/support', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          registrationId: registrationId.trim().toUpperCase(),
-          subject: subject.trim(),
-          message: message.trim(),
-        }),
+      const res = await submitSupportMessage({
+        name: name.trim(),
+        email: email.trim(),
+        registrationId: registrationId.trim().toUpperCase(),
+        subject: subject.trim(),
+        message: message.trim(),
       });
       setSuccessMsg(res.message);
       setName('');

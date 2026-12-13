@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { GameKey, PublicSettings, ScoringRule } from '../types';
-import { apiFetch } from '../utils/api';
+import { fetchPublicScoringRules } from '../services/tournamentStore';
 
 interface RulesViewProps {
   settings: PublicSettings | null;
@@ -24,8 +24,8 @@ export const RulesView: React.FC<RulesViewProps> = ({ settings }) => {
   }, [settings?.games]);
 
   useEffect(() => {
-    apiFetch<{ scoringRules: Record<string, ScoringRule> }>('/api/rules/public')
-      .then((res) => setScoringRules(res.scoringRules || {}))
+    fetchPublicScoringRules()
+      .then((rulesMap) => setScoringRules(rulesMap))
       .catch(() => {});
   }, []);
 

@@ -20,6 +20,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   AdminOverviewStats,
   AdminPaymentRecord,
@@ -36,12 +37,41 @@ import {
   SupportMessageRecord,
 } from '../types';
 import {
-  apiFetch,
-  buildApiUrl,
   formatINR,
   formatPaymentStatusLabel,
   formatRegistrationStatusLabel,
 } from '../utils/api';
+import {
+  auth,
+  isAuthorizedAdminUser,
+  signInAdminWithGoogle,
+  signOutAdmin,
+  SUPER_ADMIN_EMAIL,
+} from '../firebase';
+import {
+  adminApproveRegistration,
+  adminCreateMatch,
+  adminDeleteGame,
+  adminDeleteMatch,
+  adminFetchPaymentScreenshot,
+  adminRecordMatchScore,
+  adminRejectPayment,
+  adminRejectRegistration,
+  adminResetPaymentQr,
+  adminSaveGameConfig,
+  adminSavePayout,
+  adminSaveSettings,
+  adminToggleGameActive,
+  adminToggleSupportStatus,
+  adminUpdateMatchStatus,
+  adminUpdateTeamGroupOrStatus,
+  adminUploadPaymentQr,
+  adminVerifyPayment,
+  ensureAdminSeeded,
+  exportTeamsToCsv,
+  loadAdminDashboardBundle,
+  SettingsDocData,
+} from '../services/tournamentStore';
 
 interface AdminDashboardViewProps {
   onSettingsUpdated: () => void;
@@ -112,31 +142,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onSettingsUpdated,
   onAuthPathChange,
 }) => {
-  // Authentication state held strictly in React memory (never localStorage/sessionStorage)
-  const [authStatus, setAuthStatus] = useState<{
-    hasAdminAccount: boolean;
-    envPasscodeConfigured: boolean;
-  } | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
-
-  // Login / First-run setup / Password reset form
-  const [setupName, setSetupName] = useState('Shivam Kumar');
-  const [email, setEmail] = useState('shivamkumarsv616@gmail.com');
-  const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
-  const [authNotice, setAuthNotice] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
-
-  const [resetMode, setResetMode] = useState<'none' | 'request' | 'confirm'>('none');
-  const [resetCode, setResetCode] = useState('');
-  const [adminPasscodeReset, setAdminPasscodeReset] = useState('');
-  const [newResetPassword, setNewResetPassword] = useState('');
-
-  // Authenticated Change Password state (Settings tab)
-  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [changingPassword, setChangingPassword] = useState(false);
 
   // Dashboard active tab & shared alerts
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -151,7 +160,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [results, setResults] = useState<AdminResultRecord[]>([]);
   const [payouts, setPayouts] = useState<AdminPayoutRecord[]>([]);
   const [supportMessages, setSupportMessages] = useState<SupportMessageRecord[]>([]);
-  const [adminSettings, setAdminSettings] = useState<any>(null);
+  const [adminSettings, setAdminSettings] = useState<(SettingsDocData & { qrImageUrl: string }) | null>(null);
   const [games, setGames] = useState<GameConfig[]>([]);
   const [scoringRules, setScoringRules] = useState<ScoringRule[]>([]);
 
@@ -218,54 +227,41 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setTimeout(() => setToast(null), 5000);
   };
 
-  useEffect(() => {
-    apiFetch<{ hasAdminAccount: boolean; envPasscodeConfigured: boolean }>('/api/admin/auth-status')
-      .then(setAuthStatus)
-      .catch(() => setAuthStatus({ hasAdminAccount: true, envPasscodeConfigured: false }));
-  }, []);
-
-  const loadAllAdminData = async (activeToken: string) => {
+  const extractErrMsg = (err: any, fallback: string) => {
+    let msg = err?.message || fallback;
     try {
-      const [overviewRes, teamsRes, payRes, matchRes, resRes, payoutRes, setRes, supRes] =
-        await Promise.all([
-          apiFetch<{ stats: AdminOverviewStats; recentAuditLogs: AuditLogRecord[] }>(
-            '/api/admin/overview',
-            { token: activeToken }
-          ),
-          apiFetch<{ teams: AdminTeamRecord[] }>('/api/admin/registrations', { token: activeToken }),
-          apiFetch<{ payments: AdminPaymentRecord[] }>('/api/admin/payments', { token: activeToken }),
-          apiFetch<{ matches: MatchScheduleItem[] }>('/api/admin/matches', { token: activeToken }),
-          apiFetch<{ results: AdminResultRecord[] }>('/api/admin/results', { token: activeToken }),
-          apiFetch<{ payouts: AdminPayoutRecord[] }>('/api/admin/payouts', { token: activeToken }),
-          apiFetch<{ settings: any; games?: GameConfig[]; scoringRules: ScoringRule[] }>('/api/admin/settings', {
-            token: activeToken,
-          }),
-          apiFetch<{ messages: SupportMessageRecord[] }>('/api/admin/support', {
-            token: activeToken,
-          }),
-        ]);
+      const parsed = JSON.parse(msg);
+      if (parsed && typeof parsed.error === 'string') msg = parsed.error;
+    } catch {
+      // Keep raw error string
+    }
+    return msg;
+  };
 
-      setStats(overviewRes.stats);
-      setAuditLogs(overviewRes.recentAuditLogs);
-      setTeams(teamsRes.teams);
-      setPayments(payRes.payments);
-      setMatches(matchRes.matches);
-      setResults(resRes.results);
-      setPayouts(payoutRes.payouts);
-      setAdminSettings(setRes.settings);
-      setGames(setRes.games || []);
+  const loadAllAdminData = async () => {
+    try {
+      const bundle = await loadAdminDashboardBundle();
+      setStats(bundle.stats);
+      setAuditLogs(bundle.auditLogs);
+      setTeams(bundle.teams);
+      setPayments(bundle.payments);
+      setMatches(bundle.matches);
+      setResults(bundle.results);
+      setPayouts(bundle.payouts);
+      setAdminSettings(bundle.adminSettings);
+      setGames(bundle.games);
       setQrPreviewErr(false);
-      setScoringRules(setRes.scoringRules);
-      setSupportMessages(supRes.messages);
+      setScoringRules(bundle.scoringRules);
+      setSupportMessages(bundle.supportMessages);
 
       const tDrafts: Record<number, { groupId: string; matchIdLabel: string }> = {};
-      for (const t of teamsRes.teams) {
+      for (const t of bundle.teams) {
         tDrafts[t.id] = { groupId: t.groupId || '', matchIdLabel: t.matchIdLabel || '' };
       }
       setTeamDrafts(tDrafts);
 
       const pDrafts: Record<number, any> = {};
-      for (const p of payoutRes.payouts) {
+      for (const p of bundle.payouts) {
         pDrafts[p.id] = {
           teamId: p.teamId ? String(p.teamId) : '',
           prizeAmount: p.prizeAmount,
@@ -276,168 +272,100 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       }
       setPayoutDrafts(pDrafts);
     } catch (err: any) {
-      if (err.status === 401 || err.status === 403) {
-        setToken(null);
+      showToast('err', extractErrMsg(err, 'Failed to load admin data from Firebase'));
+    }
+  };
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser && isAuthorizedAdminUser(fbUser)) {
+        try {
+          await ensureAdminSeeded({
+            uid: fbUser.uid,
+            email: fbUser.email || SUPER_ADMIN_EMAIL,
+            displayName: fbUser.displayName,
+          });
+          setAdminUser({
+            id: 1,
+            name: fbUser.displayName || 'Shivam Kumar',
+            email: fbUser.email || SUPER_ADMIN_EMAIL,
+            role: 'super_admin',
+          });
+          setAuthError('');
+        } catch (err: any) {
+          setAuthError(extractErrMsg(err, 'Failed to initialize admin permissions.'));
+          setAdminUser(null);
+        }
+      } else if (fbUser) {
+        setAuthError(
+          `Access denied for ${fbUser.email || 'this account'}. Only ${SUPER_ADMIN_EMAIL} is authorized.`
+        );
+        await signOutAdmin().catch(() => {});
+        setAdminUser(null);
+      } else {
         setAdminUser(null);
       }
-      showToast('err', err.message || 'Failed to load admin data');
-    }
-  };
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
-    onAuthPathChange?.(Boolean(token && adminUser));
-  }, [token, adminUser, onAuthPathChange]);
+    onAuthPathChange?.(Boolean(adminUser));
+  }, [adminUser, onAuthPathChange]);
 
   useEffect(() => {
-    if (token) {
-      loadAllAdminData(token);
+    if (authReady && adminUser) {
+      loadAllAdminData();
     }
-  }, [token]);
+  }, [authReady, adminUser]);
 
-  const handleBootstrap = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setAuthError('');
-    setAuthNotice('');
     setAuthLoading(true);
     try {
-      const res = await apiFetch<{ token: string; admin: AdminUser }>('/api/admin/bootstrap', {
-        method: 'POST',
-        body: JSON.stringify({ name: setupName, email, password }),
-      });
-      setToken(res.token);
-      setAdminUser(res.admin);
-      setAuthStatus({ hasAdminAccount: true, envPasscodeConfigured: false });
+      await signInAdminWithGoogle();
     } catch (err: any) {
-      setAuthError(err.message || 'Failed to create initial organizer account.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthNotice('');
-    setAuthLoading(true);
-    try {
-      const res = await apiFetch<{ token: string; admin: AdminUser }>('/api/admin/login', {
-        method: 'POST',
-        body: JSON.stringify({ email, password }),
-      });
-      setToken(res.token);
-      setAdminUser(res.admin);
-    } catch (err: any) {
-      setAuthError(err.message || 'Invalid credentials.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleRequestReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthNotice('');
-    setAuthLoading(true);
-    try {
-      const res = await apiFetch<{ success: boolean; emailSent: boolean; message: string }>(
-        '/api/admin/forgot-password',
-        {
-          method: 'POST',
-          body: JSON.stringify({ email }),
-        }
-      );
-      setAuthNotice(res.message);
-      setResetMode('confirm');
-    } catch (err: any) {
-      setAuthError(err.message || 'Unable to initiate password reset.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleConfirmReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthNotice('');
-    setAuthLoading(true);
-    try {
-      const res = await apiFetch<{ success: boolean; message: string }>('/api/admin/reset-password', {
-        method: 'POST',
-        body: JSON.stringify({
-          email,
-          resetCode,
-          adminPasscode: adminPasscodeReset,
-          newPassword: newResetPassword,
-        }),
-      });
-      setAuthNotice(res.message);
-      setResetMode('none');
-      setResetCode('');
-      setAdminPasscodeReset('');
-      setNewResetPassword('');
-      setPassword('');
-    } catch (err: any) {
-      setAuthError(err.message || 'Unable to reset password.');
+      setAuthError(extractErrMsg(err, 'Unable to sign in with Google.'));
     } finally {
       setAuthLoading(false);
     }
   };
 
   const handleLogout = async () => {
-    if (token) {
-      await apiFetch('/api/admin/logout', { method: 'POST', token }).catch(() => {});
-    }
-    setToken(null);
+    await signOutAdmin().catch(() => {});
     setAdminUser(null);
-    setPassword('');
   };
 
-  // Protected Screenshot Blob Fetcher
-  const handleViewScreenshot = async (paymentId: number) => {
-    if (!token) return;
+  const handleViewScreenshot = async (registrationId: string) => {
     try {
-      const response = await fetch(buildApiUrl(`/api/admin/payments/${paymentId}/screenshot`), {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!response.ok) {
-        throw new Error('Screenshot could not be loaded');
-      }
-      const blob = await response.blob();
-      const objUrl = URL.createObjectURL(blob);
-      setScreenshotModalUrl(objUrl);
+      const dataUrl = await adminFetchPaymentScreenshot(registrationId);
+      setScreenshotModalUrl(dataUrl);
     } catch (err: any) {
-      showToast('err', err.message || 'Unable to load payment screenshot');
+      showToast('err', extractErrMsg(err, 'Unable to load payment screenshot'));
     }
   };
 
-  // CSV Export with Bearer auth
-  const handleExportCsv = async (gameFilter: 'all' | GameKey = 'all') => {
-    if (!token) return;
+  const handleExportCsv = (gameFilter: 'all' | GameKey = 'all') => {
     try {
-      const url =
-        gameFilter === 'all'
-          ? '/api/admin/registrations/export'
-          : `/api/admin/registrations/export?game=${gameFilter}`;
-      const res = await fetch(buildApiUrl(url), { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) throw new Error('CSV export failed');
-      const blob = await res.blob();
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `cec-registrations-${gameFilter}.csv`;
-      link.click();
-      URL.revokeObjectURL(link.href);
+      exportTeamsToCsv(teams, gameFilter);
     } catch (err: any) {
-      showToast('err', err.message || 'Export failed');
+      showToast('err', extractErrMsg(err, 'Export failed'));
     }
   };
 
   // ==========================================
-  // UNAUTHENTICATED LOGIN / FIRST-RUN SETUP / PASSWORD RESET
+  // UNAUTHENTICATED GOOGLE SUPER ADMIN SIGN IN
   // ==========================================
-  if (!token || !adminUser) {
-    const showFirstRunSetup =
-      authStatus && !authStatus.hasAdminAccount && !authStatus.envPasscodeConfigured;
+  if (!authReady) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16 text-center text-sm text-[#9CA3AF]">
+        Checking organizer authentication...
+      </div>
+    );
+  }
 
+  if (!adminUser) {
     return (
       <div className="max-w-md mx-auto px-4 py-14 animate-fade-up">
         <div className="bg-esports-card rounded-2xl p-6 sm:p-8 space-y-6">
@@ -447,237 +375,36 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <span>Super Admin Console · Restricted Access</span>
             </div>
             <h1 className="font-display text-3xl font-bold text-white">
-              {resetMode !== 'none'
-                ? 'Reset Admin Password'
-                : showFirstRunSetup
-                ? 'Initialize Super Admin Account'
-                : 'Admin Dashboard Sign In'}
+              Admin Dashboard Sign In
             </h1>
             <p className="text-xs text-[#9CA3AF] leading-relaxed">
-              {resetMode !== 'none'
-                ? 'Request a 15-minute verification code via email or use your configured ADMIN_PASSCODE to set a new bcrypt-hashed password.'
-                : showFirstRunSetup
-                ? 'No administrator password has been claimed yet. Initialize the Super Admin account (shivamkumarsv616@gmail.com) or run npm run setup:admin.'
-                : 'Sign in with authorized Super Admin credentials to verify ₹99 payments, approve squads, publish schedules, and manage prizes.'}
+              Sign in with the verified Super Admin Google account ({SUPER_ADMIN_EMAIL}) to verify
+              ₹99 payments, approve squads, update tournament settings/QR codes, add games, and
+              export records permanently stored in Firebase.
             </p>
           </div>
 
-          {resetMode === 'request' ? (
-            <form onSubmit={handleRequestReset} className="space-y-4">
-              <label className="block space-y-1">
-                <span className="text-xs text-[#9CA3AF]">Super Admin Email *</span>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                />
-              </label>
-
-              {authError && (
-                <div className="p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{authError}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="btn-esports-primary w-full py-3 rounded-lg text-sm font-semibold min-h-[44px]"
-              >
-                {authLoading ? 'Sending Verification Code...' : 'Send Reset Verification Code'}
-              </button>
-
-              <div className="flex items-center justify-between text-xs pt-1">
-                <button
-                  type="button"
-                  onClick={() => setResetMode('confirm')}
-                  className="text-[#A78BFA] hover:text-white"
-                >
-                  Already have a code / ADMIN_PASSCODE?
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetMode('none');
-                    setAuthError('');
-                  }}
-                  className="text-[#9CA3AF] hover:text-white"
-                >
-                  Back to Sign In
-                </button>
-              </div>
-            </form>
-          ) : resetMode === 'confirm' ? (
-            <form onSubmit={handleConfirmReset} className="space-y-4">
-              <label className="block space-y-1">
-                <span className="text-xs text-[#9CA3AF]">Super Admin Email *</span>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs text-[#9CA3AF]">Email Verification Code (8 characters)</span>
-                <input
-                  type="text"
-                  value={resetCode}
-                  onChange={(e) => setResetCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. A1B2C3D4"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs text-[#9CA3AF]">Or ADMIN_PASSCODE (If Email Unconfigured)</span>
-                <input
-                  type="password"
-                  value={adminPasscodeReset}
-                  onChange={(e) => setAdminPasscodeReset(e.target.value)}
-                  placeholder="Optional fallback recovery passcode"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs text-[#9CA3AF]">New Password (Min 8 chars) *</span>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={newResetPassword}
-                  onChange={(e) => setNewResetPassword(e.target.value)}
-                  placeholder="Enter new strong password"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                />
-              </label>
-
-              {authNotice && (
-                <div className="p-3 rounded-lg bg-[#8B5CF6]/15 border border-[#8B5CF6]/40 text-xs text-[#A78BFA]">
-                  {authNotice}
-                </div>
-              )}
-
-              {authError && (
-                <div className="p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{authError}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="btn-esports-primary w-full py-3 rounded-lg text-sm font-semibold min-h-[44px]"
-              >
-                {authLoading ? 'Updating Password...' : 'Confirm Password Reset'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setResetMode('none');
-                  setAuthError('');
-                }}
-                className="w-full text-center text-xs text-[#9CA3AF] hover:text-white pt-1"
-              >
-                Return to Sign In
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={showFirstRunSetup ? handleBootstrap : handleLogin} className="space-y-4">
-              {showFirstRunSetup && (
-                <label className="block space-y-1">
-                  <span className="text-xs text-[#9CA3AF]">Super Admin Name *</span>
-                  <input
-                    type="text"
-                    required
-                    value={setupName}
-                    onChange={(e) => setSetupName(e.target.value)}
-                    placeholder="Shivam Kumar"
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                  />
-                </label>
-              )}
-
-              <label className="block space-y-1">
-                <span className="text-xs text-[#9CA3AF]">
-                  Super Admin Email {authStatus?.envPasscodeConfigured ? '(Optional with Passcode)' : '*'}
-                </span>
-                <input
-                  type="email"
-                  required={!authStatus?.envPasscodeConfigured}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="shivamkumarsv616@gmail.com"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs text-[#9CA3AF]">
-                  {showFirstRunSetup ? 'Choose Admin Password (Min 8 chars) *' : 'Password / Organizer Passcode *'}
-                </span>
-                <input
-                  type="password"
-                  required
-                  minLength={showFirstRunSetup ? 8 : 1}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter secure password"
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-                />
-              </label>
-
-              {authNotice && (
-                <div className="p-3 rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/40 text-xs text-[#22C55E]">
-                  {authNotice}
-                </div>
-              )}
-
-              {authError && (
-                <div className="p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{authError}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="btn-esports-primary w-full py-3 rounded-lg text-sm font-semibold min-h-[44px]"
-              >
-                {authLoading
-                  ? 'Authenticating...'
-                  : showFirstRunSetup
-                  ? 'Create Super Admin & Enter Dashboard'
-                  : 'Sign In to Admin Dashboard'}
-              </button>
-
-              {!showFirstRunSetup && (
-                <div className="flex items-center justify-between text-xs pt-1 text-[#9CA3AF]">
-                  <span>No public registration permitted</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetMode('request');
-                      setAuthError('');
-                      setAuthNotice('');
-                    }}
-                    className="text-[#A78BFA] hover:text-white font-medium"
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-              )}
-            </form>
+          {authError && (
+            <div className="p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{authError}</span>
+            </div>
           )}
+
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={authLoading}
+            className="btn-esports-primary w-full py-3.5 px-5 rounded-lg text-sm font-semibold min-h-[46px] flex items-center justify-center gap-2.5 disabled:opacity-60"
+          >
+            <Shield className="w-4 h-4" />
+            <span>{authLoading ? 'Opening Google Sign-In...' : 'Sign In with Google (Super Admin)'}</span>
+          </button>
+
+          <div className="pt-2 border-t border-white/10 text-[11px] text-[#9CA3AF] space-y-1">
+            <div>No public admin registration permitted.</div>
+            <div className="font-mono text-[#A78BFA]">Authorized: {SUPER_ADMIN_EMAIL}</div>
+          </div>
         </div>
       </div>
     );
@@ -794,19 +521,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       try {
                         const nextStatus =
                           adminSettings.registrationStatus === 'open' ? 'closed' : 'open';
-                        await apiFetch('/api/admin/settings', {
-                          method: 'PATCH',
-                          token,
-                          body: JSON.stringify({ registrationStatus: nextStatus }),
-                        });
-                        await loadAllAdminData(token);
+                        await adminSaveSettings({ registrationStatus: nextStatus });
+                        await loadAllAdminData();
                         onSettingsUpdated();
                         showToast(
                           'ok',
                           `Registration is now ${nextStatus.toUpperCase()}.`
                         );
                       } catch (err: any) {
-                        showToast('err', err.message || 'Failed to update registration status');
+                        showToast('err', extractErrMsg(err, 'Failed to update registration status'));
                       }
                     }}
                     className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
@@ -999,15 +722,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 type="button"
                                 onClick={async () => {
                                   try {
-                                    await apiFetch(`/api/admin/registrations/${t.id}/approve`, {
-                                      method: 'PATCH',
-                                      token,
-                                    });
-                                    await loadAllAdminData(token);
+                                    await adminApproveRegistration(t.registrationId);
+                                    await loadAllAdminData();
                                     onSettingsUpdated();
                                     showToast('ok', `Approved ${t.registrationId}`);
                                   } catch (err: any) {
-                                    showToast('err', err.message);
+                                    showToast('err', extractErrMsg(err, 'Failed to approve team'));
                                   }
                                 }}
                                 className="px-2.5 py-1.5 rounded-lg bg-[#22C55E]/20 border border-[#22C55E]/40 text-[#22C55E] font-semibold"
@@ -1020,16 +740,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 type="button"
                                 onClick={async () => {
                                   try {
-                                    await apiFetch(`/api/admin/registrations/${t.id}/reject`, {
-                                      method: 'PATCH',
-                                      token,
-                                      body: JSON.stringify({ reason: 'Rejected by organizer' }),
-                                    });
-                                    await loadAllAdminData(token);
+                                    await adminRejectRegistration(
+                                      t.registrationId,
+                                      'Rejected by organizer'
+                                    );
+                                    await loadAllAdminData();
                                     onSettingsUpdated();
                                     showToast('ok', `Rejected ${t.registrationId}`);
                                   } catch (err: any) {
-                                    showToast('err', err.message || 'Failed to reject team');
+                                    showToast('err', extractErrMsg(err, 'Failed to reject team'));
                                   }
                                 }}
                                 className="px-2.5 py-1.5 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444]"
@@ -1084,7 +803,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           {p.hasScreenshot && (
                             <button
                               type="button"
-                              onClick={() => handleViewScreenshot(p.id)}
+                              onClick={() => handleViewScreenshot(p.registrationId)}
                               className="btn-glass px-3 py-2 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5"
                             >
                               <Eye className="w-3.5 h-3.5 text-[#A78BFA]" />
@@ -1119,18 +838,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type="button"
                           onClick={async () => {
                             try {
-                              await apiFetch(`/api/admin/payments/${p.id}/verify`, {
-                                method: 'PATCH',
-                                token,
-                                body: JSON.stringify({
-                                  adminNote: paymentNotes[p.id] || 'Verified against bank statement',
-                                }),
-                              });
-                              await loadAllAdminData(token);
+                              await adminVerifyPayment(
+                                p.registrationId,
+                                paymentNotes[p.id] || 'Verified against bank statement'
+                              );
+                              await loadAllAdminData();
                               onSettingsUpdated();
                               showToast('ok', `Verified payment ${p.transactionId}`);
                             } catch (err: any) {
-                              showToast('err', err.message || 'Failed to verify payment');
+                              showToast('err', extractErrMsg(err, 'Failed to verify payment'));
                             }
                           }}
                           className="px-4 py-2 rounded-lg bg-[#22C55E] text-[#080B14] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[38px]"
@@ -1142,18 +858,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type="button"
                           onClick={async () => {
                             try {
-                              await apiFetch(`/api/admin/payments/${p.id}/reject`, {
-                                method: 'PATCH',
-                                token,
-                                body: JSON.stringify({
-                                  adminNote: paymentNotes[p.id] || 'Reference not found in statement',
-                                }),
-                              });
-                              await loadAllAdminData(token);
+                              await adminRejectPayment(
+                                p.registrationId,
+                                paymentNotes[p.id] || 'Reference not found in statement'
+                              );
+                              await loadAllAdminData();
                               onSettingsUpdated();
                               showToast('ok', `Rejected payment ${p.transactionId}`);
                             } catch (err: any) {
-                              showToast('err', err.message || 'Failed to reject payment');
+                              showToast('err', extractErrMsg(err, 'Failed to reject payment'));
                             }
                           }}
                           className="px-4 py-2 rounded-lg bg-[#EF4444]/20 border border-[#EF4444]/50 text-[#EF4444] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[38px]"
@@ -1236,15 +949,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type="button"
                           onClick={async () => {
                             try {
-                              await apiFetch(`/api/admin/registrations/${t.id}`, {
-                                method: 'PATCH',
-                                token,
-                                body: JSON.stringify(teamDrafts[t.id]),
-                              });
-                              await loadAllAdminData(token);
+                              await adminUpdateTeamGroupOrStatus(
+                                t.registrationId,
+                                teamDrafts[t.id] || {}
+                              );
+                              await loadAllAdminData();
                               showToast('ok', `Updated ${t.registrationId}`);
                             } catch (err: any) {
-                              showToast('err', err.message || 'Failed to update team group');
+                              showToast('err', extractErrMsg(err, 'Failed to update team group'));
                             }
                           }}
                           className="px-3 py-2 rounded-lg bg-[#8B5CF6] text-white text-xs font-semibold"
@@ -1255,16 +967,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type="button"
                           onClick={async () => {
                             try {
-                              await apiFetch(`/api/admin/registrations/${t.id}`, {
-                                method: 'PATCH',
-                                token,
-                                body: JSON.stringify({ registrationStatus: 'disqualified' }),
+                              await adminUpdateTeamGroupOrStatus(t.registrationId, {
+                                registrationStatus: 'disqualified',
                               });
-                              await loadAllAdminData(token);
+                              await loadAllAdminData();
                               onSettingsUpdated();
                               showToast('ok', `Disqualified ${t.registrationId}`);
                             } catch (err: any) {
-                              showToast('err', err.message || 'Failed to disqualify team');
+                              showToast('err', extractErrMsg(err, 'Failed to disqualify team'));
                             }
                           }}
                           className="px-3 py-2 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444] text-xs font-semibold"
@@ -1292,25 +1002,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       .split(',')
                       .map((s) => s.trim().toUpperCase())
                       .filter(Boolean);
-                    await apiFetch('/api/admin/matches', {
-                      method: 'POST',
-                      token,
-                      body: JSON.stringify({
-                        game: newMatch.game,
-                        matchNumber: Number(newMatch.matchNumber),
-                        groupId: newMatch.groupId,
-                        participatingTeams,
-                        matchDate: newMatch.matchDate,
-                        matchTime: newMatch.matchTime,
-                        instructions: newMatch.instructions,
-                        status: newMatch.status,
-                        isPublished: newMatch.isPublished,
-                      }),
+                    await adminCreateMatch({
+                      game: newMatch.game,
+                      matchNumber: Number(newMatch.matchNumber),
+                      groupId: newMatch.groupId,
+                      participatingTeams,
+                      matchDate: newMatch.matchDate,
+                      matchTime: newMatch.matchTime,
+                      instructions: newMatch.instructions,
+                      status: newMatch.status,
+                      isPublished: newMatch.isPublished,
                     });
-                    await loadAllAdminData(token);
+                    await loadAllAdminData();
                     showToast('ok', 'Match scheduled.');
                   } catch (err: any) {
-                    showToast('err', err.message || 'Failed to publish match');
+                    showToast('err', extractErrMsg(err, 'Failed to publish match'));
                   }
                 }}
                 className="bg-esports-card rounded-2xl p-6 space-y-4"
@@ -1407,15 +1113,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         value={m.status}
                         onChange={async (e) => {
                           try {
-                            await apiFetch(`/api/admin/matches/${m.id}`, {
-                              method: 'PATCH',
-                              token,
-                              body: JSON.stringify({ status: e.target.value }),
-                            });
-                            await loadAllAdminData(token);
+                            await adminUpdateMatchStatus(
+                              m.id,
+                              e.target.value as MatchScheduleItem['status']
+                            );
+                            await loadAllAdminData();
                             showToast('ok', `Match #${m.matchNumber} status updated`);
                           } catch (err: any) {
-                            showToast('err', err.message || 'Failed to update match status');
+                            showToast('err', extractErrMsg(err, 'Failed to update match status'));
                           }
                         }}
                         className="px-2.5 py-1.5 rounded-lg bg-[#111827] border border-white/10 text-white"
@@ -1429,11 +1134,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         type="button"
                         onClick={async () => {
                           try {
-                            await apiFetch(`/api/admin/matches/${m.id}`, { method: 'DELETE', token });
-                            await loadAllAdminData(token);
+                            await adminDeleteMatch(m.id);
+                            await loadAllAdminData();
                             showToast('ok', 'Match deleted');
                           } catch (err: any) {
-                            showToast('err', err.message || 'Failed to delete match');
+                            showToast('err', extractErrMsg(err, 'Failed to delete match'));
                           }
                         }}
                         className="px-2.5 py-1.5 rounded-lg bg-[#EF4444]/15 text-[#EF4444]"
@@ -1456,20 +1161,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    await apiFetch('/api/admin/results', {
-                      method: 'POST',
-                      token,
-                      body: JSON.stringify({
-                        matchId: Number(scoreForm.matchId),
-                        teamId: Number(scoreForm.teamId),
-                        placement: Number(scoreForm.placement),
-                        kills: Number(scoreForm.kills),
-                      }),
+                    const matchObj = matches.find((m) => String(m.id) === scoreForm.matchId);
+                    const teamObj = approvedTeamsOnly.find((t) => String(t.id) === scoreForm.teamId);
+                    if (!matchObj || !teamObj) {
+                      showToast('err', 'Please select both a match and an approved team.');
+                      return;
+                    }
+                    await adminRecordMatchScore({
+                      match: matchObj,
+                      team: teamObj,
+                      placement: Number(scoreForm.placement),
+                      kills: Number(scoreForm.kills),
+                      scoringRule: scoringRules.find((r) => r.game === matchObj.game),
                     });
-                    await loadAllAdminData(token);
+                    await loadAllAdminData();
                     showToast('ok', 'Match score recorded & leaderboard updated.');
                   } catch (err: any) {
-                    showToast('err', err.message);
+                    showToast('err', extractErrMsg(err, 'Failed to record match score'));
                   }
                 }}
                 className="bg-esports-card rounded-2xl p-6 space-y-4"
@@ -1690,16 +1398,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type="button"
                           onClick={async () => {
                             try {
-                              await apiFetch(`/api/admin/payouts/${p.id}`, {
-                                method: 'PATCH',
-                                token,
-                                body: JSON.stringify(d),
-                              });
-                              await loadAllAdminData(token);
+                              const selectedTeam =
+                                approvedTeamsOnly.find((t) => String(t.id) === d.teamId) || null;
+                              await adminSavePayout(p, d, selectedTeam);
+                              await loadAllAdminData();
                               onSettingsUpdated();
                               showToast('ok', 'Payout record updated.');
                             } catch (err: any) {
-                              showToast('err', err.message);
+                              showToast('err', extractErrMsg(err, 'Failed to update payout'));
                             }
                           }}
                           className="btn-esports-primary w-full py-2.5 rounded-lg font-semibold"
@@ -1820,19 +1526,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         type="button"
                         onClick={async () => {
                           try {
-                            await apiFetch(`/api/admin/games/${g.slug}`, {
-                              method: 'PATCH',
-                              token,
-                              body: JSON.stringify({ isActive: !g.isActive }),
-                            });
-                            await loadAllAdminData(token);
+                            await adminToggleGameActive(g);
+                            await loadAllAdminData();
                             onSettingsUpdated();
                             showToast(
                               'ok',
                               `${g.name} is now ${!g.isActive ? 'Active' : 'Hidden'}.`
                             );
                           } catch (err: any) {
-                            showToast('err', err.message || 'Failed to update game');
+                            showToast('err', extractErrMsg(err, 'Failed to update game'));
                           }
                         }}
                         className="px-3 py-1.5 rounded-lg bg-[#111827] border border-white/10 text-[#9CA3AF] hover:text-white font-semibold"
@@ -1844,19 +1546,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         type="button"
                         onClick={async () => {
                           try {
-                            await apiFetch(`/api/admin/games/${g.slug}`, {
-                              method: 'DELETE',
-                              token,
-                            });
+                            await adminDeleteGame(g);
                             if (editingGameSlug === g.slug) {
                               setEditingGameSlug(null);
                               setGameEditor(createEmptyGameEditor());
                             }
-                            await loadAllAdminData(token);
+                            await loadAllAdminData();
                             onSettingsUpdated();
                             showToast('ok', `Deleted ${g.name}.`);
                           } catch (err: any) {
-                            showToast('err', err.message || 'Could not delete game');
+                            showToast('err', extractErrMsg(err, 'Could not delete game'));
                           }
                         }}
                         className="px-3 py-1.5 rounded-lg bg-[#EF4444]/15 text-[#EF4444] font-semibold ml-auto"
@@ -1888,18 +1587,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type: f.type,
                           required: f.required,
                           placeholder: f.placeholder.trim(),
-                          options:
-                            f.type === 'select'
-                              ? f.optionsText
+                          ...(f.type === 'select'
+                            ? {
+                                options: f.optionsText
                                   .split(',')
                                   .map((o) => o.trim())
-                                  .filter(Boolean)
-                              : undefined,
+                                  .filter(Boolean),
+                              }
+                            : {}),
                         };
                       });
 
                     const payload = {
-                      slug: gameEditor.slug.trim().toLowerCase(),
+                      slug: (editingGameSlug || gameEditor.slug).trim().toLowerCase(),
                       name: gameEditor.name.trim(),
                       shortCode: gameEditor.shortCode.trim().toUpperCase(),
                       subtitle: gameEditor.subtitle.trim(),
@@ -1914,28 +1614,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       customFields: customFieldsPayload,
                     };
 
-                    if (editingGameSlug) {
-                      await apiFetch(`/api/admin/games/${editingGameSlug}`, {
-                        method: 'PATCH',
-                        token,
-                        body: JSON.stringify(payload),
-                      });
-                      showToast('ok', `Updated ${payload.name} and its registration form.`);
-                    } else {
-                      await apiFetch('/api/admin/games', {
-                        method: 'POST',
-                        token,
-                        body: JSON.stringify(payload),
-                      });
-                      showToast('ok', `Added new game "${payload.name}" with custom form.`);
-                    }
+                    const existingObj = editingGameSlug
+                      ? games.find((x) => x.slug === editingGameSlug)
+                      : undefined;
+                    await adminSaveGameConfig(
+                      payload,
+                      Boolean(editingGameSlug),
+                      existingObj?.sortOrder
+                    );
+                    showToast(
+                      'ok',
+                      editingGameSlug
+                        ? `Updated ${payload.name} and its registration form.`
+                        : `Added new game "${payload.name}" with custom form.`
+                    );
 
                     setEditingGameSlug(null);
                     setGameEditor(createEmptyGameEditor());
-                    await loadAllAdminData(token);
+                    await loadAllAdminData();
                     onSettingsUpdated();
                   } catch (err: any) {
-                    showToast('err', err.message || 'Unable to save game configuration');
+                    showToast('err', extractErrMsg(err, 'Unable to save game configuration'));
                   } finally {
                     setSavingGame(false);
                   }
@@ -2353,16 +2052,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    await apiFetch('/api/admin/settings', {
-                      method: 'PATCH',
-                      token,
-                      body: JSON.stringify(adminSettings),
-                    });
-                    await loadAllAdminData(token);
+                    const { qrImageUrl: _unusedQrUrl, ...cleanSettings } = adminSettings;
+                    await adminSaveSettings(cleanSettings);
+                    await loadAllAdminData();
                     onSettingsUpdated();
                     showToast('ok', 'Tournament settings saved permanently.');
                   } catch (err: any) {
-                    showToast('err', err.message || 'Unable to save tournament settings');
+                    showToast('err', extractErrMsg(err, 'Unable to save tournament settings'));
                   }
                 }}
                 className="bg-esports-card rounded-2xl p-6 space-y-5 text-xs"
@@ -2636,7 +2332,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-4 rounded-xl bg-[#111827] border border-white/10">
                   {adminSettings.hasCustomQr && adminSettings.qrImageUrl && !qrPreviewErr ? (
                     <img
-                      src={buildApiUrl(adminSettings.qrImageUrl)}
+                      src={adminSettings.qrImageUrl}
                       alt="Active Custom Payment QR"
                       onError={() => setQrPreviewErr(true)}
                       className="w-32 h-32 rounded-xl bg-white p-1.5 object-contain shrink-0 border border-white/20"
@@ -2667,19 +2363,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           if (!qrFile) return;
                           setQrBusy(true);
                           try {
-                            const fd = new FormData();
-                            fd.append('qrImage', qrFile);
-                            await apiFetch('/api/admin/settings/payment-qr', {
-                              method: 'POST',
-                              token,
-                              body: fd,
-                            });
+                            await adminUploadPaymentQr(qrFile);
                             setQrFile(null);
-                            await loadAllAdminData(token);
+                            await loadAllAdminData();
                             onSettingsUpdated();
                             showToast('ok', 'Payment QR code updated permanently.');
                           } catch (err: any) {
-                            showToast('err', err.message || 'Failed to upload QR code');
+                            showToast('err', extractErrMsg(err, 'Failed to upload QR code'));
                           } finally {
                             setQrBusy(false);
                           }
@@ -2696,15 +2386,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           onClick={async () => {
                             setQrBusy(true);
                             try {
-                              await apiFetch('/api/admin/settings/payment-qr', {
-                                method: 'DELETE',
-                                token,
-                              });
-                              await loadAllAdminData(token);
+                              await adminResetPaymentQr();
+                              await loadAllAdminData();
                               onSettingsUpdated();
                               showToast('ok', 'Reverted to built-in demo QR code.');
                             } catch (err: any) {
-                              showToast('err', err.message || 'Failed to reset QR code');
+                              showToast('err', extractErrMsg(err, 'Failed to reset QR code'));
                             } finally {
                               setQrBusy(false);
                             }
@@ -2718,71 +2405,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </div>
                 </div>
               </div>
-
-              {/* Admin Password Security */}
-              {adminUser.id > 0 && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    setChangingPassword(true);
-                    try {
-                      const res = await apiFetch<{ success: boolean; message: string }>(
-                        '/api/admin/change-password',
-                        {
-                          method: 'POST',
-                          token,
-                          body: JSON.stringify({
-                            currentPassword: currentPasswordInput,
-                            newPassword: newPasswordInput,
-                          }),
-                        }
-                      );
-                      setCurrentPasswordInput('');
-                      setNewPasswordInput('');
-                      showToast('ok', res.message || 'Password updated.');
-                    } catch (err: any) {
-                      showToast('err', err.message || 'Unable to update password.');
-                    } finally {
-                      setChangingPassword(false);
-                    }
-                  }}
-                  className="bg-esports-card rounded-2xl p-6 space-y-4 text-xs"
-                >
-                  <h2 className="font-display text-xl font-bold text-white">
-                    Super Admin Password Security
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <label className="space-y-1">
-                      <span className="text-[#9CA3AF]">Current Password *</span>
-                      <input
-                        type="password"
-                        required
-                        value={currentPasswordInput}
-                        onChange={(e) => setCurrentPasswordInput(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-white"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[#9CA3AF]">New Password (Min 8 chars) *</span>
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={newPasswordInput}
-                        onChange={(e) => setNewPasswordInput(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-white"
-                      />
-                    </label>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={changingPassword}
-                    className="px-5 py-2.5 rounded-lg bg-[#111827] border border-white/15 text-white font-semibold hover:border-[#8B5CF6]"
-                  >
-                    {changingPassword ? 'Updating...' : 'Change Admin Password'}
-                  </button>
-                </form>
-              )}
 
               {/* Support Inbox */}
               <div className="bg-esports-card rounded-2xl p-6 space-y-4">
@@ -2806,16 +2428,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           type="button"
                           onClick={async () => {
                             try {
-                              await apiFetch(`/api/admin/support/${msg.id}`, {
-                                method: 'PATCH',
-                                token,
-                                body: JSON.stringify({
-                                  status: msg.status === 'resolved' ? 'open' : 'resolved',
-                                }),
-                              });
-                              await loadAllAdminData(token);
+                              await adminToggleSupportStatus(msg);
+                              await loadAllAdminData();
                             } catch (err: any) {
-                              showToast('err', err.message || 'Failed to update inquiry status');
+                              showToast('err', extractErrMsg(err, 'Failed to update inquiry status'));
                             }
                           }}
                           className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 ${
@@ -2915,7 +2531,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  URL.revokeObjectURL(screenshotModalUrl);
+                  if (screenshotModalUrl?.startsWith('blob:')) {
+                    URL.revokeObjectURL(screenshotModalUrl);
+                  }
                   setScreenshotModalUrl(null);
                 }}
                 className="p-1.5 rounded-lg bg-[#111827] text-white"

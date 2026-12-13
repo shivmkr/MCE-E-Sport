@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Clock, RefreshCw } from 'lucide-react';
 import { GameKey, MatchScheduleItem, PublicSettings } from '../types';
-import { apiFetch } from '../utils/api';
+import { fetchPublicMatches } from '../services/tournamentStore';
 
 interface ScheduleViewProps {
   settings?: PublicSettings | null;
@@ -28,9 +28,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ settings, initialGam
   const loadMatches = async (g: GameKey) => {
     setLoading(true);
     try {
-      const res = await apiFetch<{ published: boolean; matches: MatchScheduleItem[] }>(
-        `/api/matches?game=${encodeURIComponent(g)}`
-      );
+      const res = await fetchPublicMatches(g);
       setPublished(res.published);
       setMatches(res.matches || []);
     } catch {
