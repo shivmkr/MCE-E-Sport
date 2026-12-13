@@ -87,27 +87,32 @@ export function revokeAdminToken(token: string) {
   }
 }
 
-export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Authentication required. Please log in to the admin console.' });
-  }
-  const token = authHeader.slice(7).trim();
-  const payload = verifyAdminToken(token);
-  if (!payload) {
-    return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-  }
-
-  // Verify admin account still active in DB (if backed by DB record id > 0)
-  if (payload.id > 0) {
-    const row = db.prepare('SELECT id, is_active, role, name, email FROM admins WHERE id = ?').get(payload.id) as
-      | { id: number; is_active: number; role: string; name: string; email: string }
-      | undefined;
-    if (!row || row.is_active !== 1) {
-      return res.status(403).json({ error: 'Administrator account is disabled or not found.' });
+export async function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const authHeader = req.headers.authorization || '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'Authentication required. Please log in to the admin console.' });
     }
-  }
+    const token = authHeader.slice(7).trim();
+    const payload = verifyAdminToken(token);
+    if (!payload) {
+      return res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    }
 
-  req.admin = payload;
-  next();
+    // Verify admin account still active in DB (if backed by DB record id > 0)
+    if (payload.id > 0) {
+      const row = await db.get<{ id: number; is_active: number; role: string; name: string; email: string }>(
+        'SELECT id, is_active, role, name, email FROM admins WHERE id = ?',
+        payload.id
+      );
+      if (!row || Number(row.is_active) !== 1) {
+        return res.status(403).json({ error: 'Administrator account is disabled or not found.' });
+      }
+    }
+
+    req.admin = payload;
+    next();
+  } catch (err) {
+    next(err);
+  }
 }

@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
 import helmet from 'helmet';
-import { initDatabase } from './server/db';
+import { initDatabase, db, getStorageInfo, DB_PATH } from './server/db';
 import { createApiRouter } from './server/routes';
 
 dotenv.config();
@@ -13,9 +13,6 @@ const PORT = Number(process.env.PORT) || 3000;
 const isProduction =
   process.env.NODE_ENV === 'production' ||
   (typeof __filename !== 'undefined' && __filename.endsWith('.cjs'));
-
-// Initialize relational SQLite store and seed configuration before serving requests
-initDatabase();
 
 // Security headers configured safely for iframe preview & SPA assets
 app.set('trust proxy', 1);
@@ -67,6 +64,9 @@ app.use('/api', (err: any, _req: express.Request, res: express.Response, _next: 
 });
 
 async function startServer() {
+  // Initialize database schema & seed configuration before serving requests
+  await initDatabase();
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -96,11 +96,31 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    const storage = getStorageInfo();
     console.log(
-      `College Esports Championship server running in ${isProduction ? 'production' : 'development'} mode on http://0.0.0.0:${PORT}`
+      `College Esports Championship server running in ${isProduction ? 'production' : 'development'} mode on http://0.0.0.0:${PORT} [storage: ${
+        storage.mode === 'postgres' ? 'PostgreSQL (DATABASE_URL)' : `SQLite (${DB_PATH})`
+      }]`
     );
   });
+
+  const shutdown = async () => {
+    server.close(async () => {
+      await db.close().catch(() => {});
+      process.exit(0);
+    });
+    setTimeout(async () => {
+      await db.close().catch(() => {});
+      process.exit(0);
+    }, 4000).unref();
+  };
+
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

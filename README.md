@@ -45,11 +45,12 @@ npm start
    - **Build Command:** `npm install && npm run build`
    - **Start Command:** `npm start`
    - **Health Check Path:** `/api/health`
-3. Attach a **Persistent Disk** (recommended mount path: `/var/data`) so SQLite data (`tournament.db`) and uploaded payment screenshots (`uploads/`) survive restarts and redeploys.
-   > **Note:** On Render's free tier without a persistent disk, `/tmp` or local filesystem resets on every redeploy/sleep. Attach a persistent disk or migrate to managed PostgreSQL before accepting live registrations.
+3. **Permanent Data Storage (Important so data never resets after sleep/redeploy):**
+   - **Recommended (Free Forever):** Create a free PostgreSQL database on **Neon** (`neon.tech`) or **Supabase**, and set `DATABASE_URL` in Render's **Environment** tab. All registrations, admin updates, custom games/forms, uploaded QR codes, and payment screenshots are stored directly inside PostgreSQL and remain permanent forever—even when a Render Free Web Service sleeps or redeploys.
+   - **Alternative (Paid Render Plan):** Attach a Render **Persistent Disk** mounted at `/var/data` and set `DATABASE_PATH=/var/data/tournament.db` and `UPLOADS_DIR=/var/data/uploads`.
 4. Set environment variables in the Render dashboard (see `.env.example`):
    - `NODE_ENV=production`
-   - `DATABASE_PATH=/var/data/tournament.db`
+   - `DATABASE_URL=<your-postgresql-connection-string>`
    - `SESSION_SECRET=<long-random-secret>`
    - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `ADMIN_NOTIFICATION_EMAIL`
    - Optional if keeping Vercel frontend: `CORS_ORIGIN=https://mce-e-sport.vercel.app`
