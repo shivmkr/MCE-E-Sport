@@ -22,6 +22,7 @@ import {
   registrationSchema,
   paymentSubmitSchema,
   supportMessageSchema,
+  gameConfigSchema,
   detectImageMimeFromMagicBytes,
 } from './validation';
 import {
@@ -66,7 +67,48 @@ function getSettingsRow(): any {
   return db.prepare('SELECT * FROM settings WHERE id = 1').get();
 }
 
-function computeLeaderboard(game: 'freefire' | 'bgmi') {
+function parseGameRow(row: any) {
+  let customFields: any[] = [];
+  try {
+    const parsed = JSON.parse(row.custom_fields_json || '[]');
+    if (Array.isArray(parsed)) customFields = parsed;
+  } catch {
+    customFields = [];
+  }
+  return {
+    slug: String(row.slug),
+    name: String(row.name),
+    shortCode: String(row.short_code),
+    subtitle: String(row.subtitle || ''),
+    teamSize: Number(row.team_size) || 4,
+    entryFee: Number(row.entry_fee) || 0,
+    maxTeams: Number(row.max_teams) || 48,
+    uidLabel: String(row.uid_label || 'Game UID'),
+    uidPattern: String(row.uid_pattern || '^[A-Za-z0-9_#-]{4,24}$'),
+    uidHint: String(row.uid_hint || ''),
+    requireRollNo: Boolean(row.require_roll_no),
+    customFields,
+    isActive: Boolean(row.is_active),
+    sortOrder: Number(row.sort_order) || 10,
+  };
+}
+
+function getAllGames(activeOnly = false) {
+  const sql = activeOnly
+    ? 'SELECT * FROM games WHERE is_active = 1 ORDER BY sort_order ASC, created_at ASC'
+    : 'SELECT * FROM games ORDER BY sort_order ASC, created_at ASC';
+  const rows = db.prepare(sql).all() as any[];
+  return rows.map(parseGameRow);
+}
+
+function getGameRow(slug: string) {
+  const clean = sanitizeText(slug, 30).toLowerCase();
+  if (!clean) return null;
+  const row = db.prepare('SELECT * FROM games WHERE slug = ?').get(clean) as any;
+  return row ? parseGameRow(row) : null;
+}
+
+function computeLeaderboard(game: string) {
   const teams = db
     .prepare(
       `SELECT id, registration_id, team_name, college, group_id, registration_status
@@ -204,25 +246,68 @@ export function createApiRouter() {
   });
 
   // ==========================================
-  // PUBLIC SETTINGS & RULES
+  // PUBLIC SETTINGS, QR IMAGE & RULES
   // ==========================================
+
+  router.get('/payment-qr', (_req, res) => {
+    const s = getSettingsRow();
+    if (!s?.payment_qr_filename) {
+      return res.status(404).json({ error: 'No custom payment QR uploaded.' });
+    }
+    const safeFile = path.basename(String(s.payment_qr_filename));
+    const resolved = path.resolve(UPLOADS_DIR, safeFile);
+    if (!resolved.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
+      return res.status(404).json({ error: 'QR image file not found.' });
+    }
+    res.setHeader('Content-Type', s.payment_qr_mime || 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+    res.sendFile(resolved);
+  });
 
   router.get('/settings/public', (_req, res) => {
     const s = getSettingsRow();
-    const counts = db
+    const games = getAllGames(true);
+    const countsRows = db
       .prepare(
         `SELECT game, COUNT(*) as total,
          SUM(CASE WHEN registration_status = 'approved' THEN 1 ELSE 0 END) as approved,
          SUM(CASE WHEN payment_status = 'payment_verified' THEN 1 ELSE 0 END) as verified
          FROM teams WHERE registration_status != 'rejected' GROUP BY game`
       )
-      .all() as Array<{ game: 'freefire' | 'bgmi'; total: number; approved: number; verified: number }>;
+      .all() as Array<{ game: string; total: number; approved: number; verified: number }>;
 
-    const ffCounts = counts.find((c) => c.game === 'freefire') || { total: 0, approved: 0, verified: 0 };
-    const bgmiCounts = counts.find((c) => c.game === 'bgmi') || { total: 0, approved: 0, verified: 0 };
+    const counts: Record<string, { registered: number; approved: number; verified: number }> = {};
+    const prizes: Record<string, any> = {};
 
-    const ffCollected = ffCounts.verified * s.entry_fee;
-    const bgmiCollected = bgmiCounts.verified * s.entry_fee;
+    for (const g of games) {
+      const row = countsRows.find((c) => c.game === g.slug) || { total: 0, approved: 0, verified: 0 };
+      const fee = g.entryFee > 0 ? g.entryFee : s.entry_fee;
+      const collected = row.verified * fee;
+
+      let firstPlace = Math.round(collected * 0.4);
+      let runnerUp = Math.round(collected * 0.2);
+      if (g.slug === 'freefire' && s.ff_first_prize > 0) firstPlace = s.ff_first_prize;
+      if (g.slug === 'freefire' && s.ff_runner_prize > 0) runnerUp = s.ff_runner_prize;
+      if (g.slug === 'bgmi' && s.bgmi_first_prize > 0) firstPlace = s.bgmi_first_prize;
+      if (g.slug === 'bgmi' && s.bgmi_runner_prize > 0) runnerUp = s.bgmi_runner_prize;
+
+      counts[g.slug] = {
+        registered: row.total,
+        approved: row.approved,
+        verified: row.verified,
+      };
+      prizes[g.slug] = {
+        confirmed: true,
+        firstPlacePercent: 40,
+        runnerUpPercent: 20,
+        refundRanks: [3, 4, 5],
+        refundAmount: fee,
+        collectedAmount: collected,
+        firstPlace,
+        runnerUp,
+        total: firstPlace + runnerUp + fee * 3,
+      };
+    }
 
     const payouts = db
       .prepare(
@@ -231,13 +316,16 @@ export function createApiRouter() {
          LEFT JOIN teams t ON t.id = p.team_id`
       )
       .all() as Array<{
-      game: 'freefire' | 'bgmi';
+      game: string;
       position: 'winner' | 'runner_up';
       prize_amount: number;
       status: string;
       team_name: string | null;
       registration_id: string | null;
     }>;
+
+    const hasCustomQr = Boolean(s.payment_qr_filename);
+    const qrImageUrl = hasCustomQr ? `/api/payment-qr?v=${encodeURIComponent(s.updated_at)}` : '';
 
     res.json({
       tournamentName: s.tournament_name,
@@ -248,40 +336,9 @@ export function createApiRouter() {
       tournamentDate: s.tournament_date,
       venue: s.venue,
       maxTeamsPerGame: s.max_teams_per_game,
-      counts: {
-        freefire: { registered: ffCounts.total, approved: ffCounts.approved, verified: ffCounts.verified },
-        bgmi: { registered: bgmiCounts.total, approved: bgmiCounts.approved, verified: bgmiCounts.verified },
-      },
-      prizes: {
-        freefire: {
-          confirmed: true,
-          firstPlacePercent: 40,
-          runnerUpPercent: 20,
-          refundRanks: [3, 4, 5],
-          refundAmount: s.entry_fee,
-          collectedAmount: ffCollected,
-          firstPlace: s.ff_first_prize > 0 ? s.ff_first_prize : Math.round(ffCollected * 0.4),
-          runnerUp: s.ff_runner_prize > 0 ? s.ff_runner_prize : Math.round(ffCollected * 0.2),
-          total:
-            (s.ff_first_prize > 0 ? s.ff_first_prize : Math.round(ffCollected * 0.4)) +
-            (s.ff_runner_prize > 0 ? s.ff_runner_prize : Math.round(ffCollected * 0.2)) +
-            s.entry_fee * 3,
-        },
-        bgmi: {
-          confirmed: true,
-          firstPlacePercent: 40,
-          runnerUpPercent: 20,
-          refundRanks: [3, 4, 5],
-          refundAmount: s.entry_fee,
-          collectedAmount: bgmiCollected,
-          firstPlace: s.bgmi_first_prize > 0 ? s.bgmi_first_prize : Math.round(bgmiCollected * 0.4),
-          runnerUp: s.bgmi_runner_prize > 0 ? s.bgmi_runner_prize : Math.round(bgmiCollected * 0.2),
-          total:
-            (s.bgmi_first_prize > 0 ? s.bgmi_first_prize : Math.round(bgmiCollected * 0.4)) +
-            (s.bgmi_runner_prize > 0 ? s.bgmi_runner_prize : Math.round(bgmiCollected * 0.2)) +
-            s.entry_fee * 3,
-        },
-      },
+      games,
+      counts,
+      prizes,
       winners: payouts.map((p) => ({
         game: p.game,
         position: p.position,
@@ -296,6 +353,8 @@ export function createApiRouter() {
         instructions: s.payment_instructions,
         deadline: s.payment_deadline,
         screenshotUploadEnabled: Boolean(s.screenshot_upload_enabled),
+        hasCustomQr,
+        qrImageUrl,
       },
       allowCrossGamePlayer: Boolean(s.allow_cross_game_player),
       schedulesPublished: Boolean(s.schedules_published),
@@ -308,7 +367,7 @@ export function createApiRouter() {
 
   router.get('/rules/public', (_req, res) => {
     const rules = db.prepare('SELECT * FROM scoring_rules').all() as Array<{
-      game: 'freefire' | 'bgmi';
+      game: string;
       kill_point_value: number;
       placement_points_json: string;
       tie_breaker_rule: string;
@@ -353,6 +412,13 @@ export function createApiRouter() {
         return res.status(400).json({ error: 'Invalid agreement confirmation format.' });
       }
     }
+    if (typeof rawBody.customResponses === 'string') {
+      try {
+        rawBody = { ...rawBody, customResponses: JSON.parse(rawBody.customResponses) };
+      } catch {
+        return res.status(400).json({ error: 'Invalid custom form responses format.' });
+      }
+    }
 
     const parsed = registrationSchema.safeParse(rawBody);
     if (!parsed.success) {
@@ -363,7 +429,16 @@ export function createApiRouter() {
     }
 
     const data = parsed.data;
-    const game = data.game;
+    const gameRow = getGameRow(data.game);
+    if (!gameRow || !gameRow.isActive) {
+      return res.status(400).json({
+        error: 'The selected game is not currently active for tournament registration.',
+      });
+    }
+
+    const game = gameRow.slug;
+    const teamFee = gameRow.entryFee >= 0 ? gameRow.entryFee : settings.entry_fee;
+    const maxTeams = gameRow.maxTeams || settings.max_teams_per_game;
     const teamName = sanitizeText(data.teamName, 50);
     const captainName = sanitizeText(data.captainName, 80);
     const captainEmail = sanitizeText(data.captainEmail, 120).toLowerCase();
@@ -380,37 +455,70 @@ export function createApiRouter() {
       });
     }
 
-    // Validate all 4 players, Roll Numbers & UIDs
+    if (data.players.length !== gameRow.teamSize) {
+      return res.status(400).json({
+        error: `${gameRow.name} requires exactly ${gameRow.teamSize} player${gameRow.teamSize === 1 ? '' : 's'} per team.`,
+      });
+    }
+
+    // Validate custom form fields defined for this game
+    const cleanCustomResponses: Record<string, string> = {};
+    for (const field of gameRow.customFields) {
+      const rawVal = data.customResponses?.[field.id] ?? '';
+      const cleanVal = sanitizeText(String(rawVal), 240);
+      if (field.required && !cleanVal) {
+        return res.status(400).json({
+          error: `Please complete the required field: "${field.label}".`,
+        });
+      }
+      if (cleanVal && field.type === 'select' && Array.isArray(field.options) && field.options.length > 0) {
+        if (!field.options.includes(cleanVal)) {
+          return res.status(400).json({
+            error: `Invalid selection for "${field.label}".`,
+          });
+        }
+      }
+      if (cleanVal) {
+        cleanCustomResponses[field.label] = cleanVal;
+      }
+    }
+
+    // Validate all players, Roll Numbers (if required) & UIDs
     const cleanPlayers = data.players.map((p, idx) => ({
       slot: idx + 1,
       fullName: sanitizeText(p.fullName, 80),
-      rollNo: sanitizeText(p.rollNo, 30).toUpperCase(),
+      rollNo: sanitizeText(p.rollNo || '', 30).toUpperCase(),
       inGameName: sanitizeText(p.inGameName, 40),
-      gameUid: sanitizeText(p.gameUid, 20).replace(/\s+/g, ''),
+      gameUid: sanitizeText(p.gameUid, 40).replace(/\s+/g, ''),
       phone: idx === 0 ? captainPhone : normalizePhone(p.phone || ''),
     }));
 
     for (const p of cleanPlayers) {
-      if (!isValidGameUid(game, p.gameUid)) {
+      if (gameRow.requireRollNo && p.rollNo.length < 2) {
         return res.status(400).json({
-          error: `Player ${p.slot} (${p.inGameName || 'Unnamed'}) has an invalid ${
-            game === 'freefire' ? 'Free Fire UID (8–12 digits)' : 'BGMI Character ID (9–12 digits)'
+          error: `Player ${p.slot} (${p.fullName || 'Unnamed'}) must provide a valid college Roll No.`,
+        });
+      }
+      if (!isValidGameUid(gameRow.uidPattern, p.gameUid)) {
+        return res.status(400).json({
+          error: `Player ${p.slot} (${p.inGameName || 'Unnamed'}) has an invalid ${gameRow.uidLabel}${
+            gameRow.uidHint ? ` (${gameRow.uidHint})` : ''
           }.`,
         });
       }
     }
 
-    // Check duplicate UIDs & duplicate college roll numbers within the same 4-player submission
+    // Check duplicate UIDs & duplicate college roll numbers within the same squad submission
     const uidSet = new Set(cleanPlayers.map((p) => p.gameUid));
-    if (uidSet.size !== 4) {
+    if (uidSet.size !== cleanPlayers.length) {
       return res.status(400).json({
-        error: 'Each of the 4 players must have a unique in-game UID.',
+        error: `Each of the ${cleanPlayers.length} players must have a unique ${gameRow.uidLabel}.`,
       });
     }
-    const rollSet = new Set(cleanPlayers.map((p) => p.rollNo));
-    if (rollSet.size !== 4) {
+    const nonEmptyRolls = cleanPlayers.map((p) => p.rollNo).filter(Boolean);
+    if (new Set(nonEmptyRolls).size !== nonEmptyRolls.length) {
       return res.status(400).json({
-        error: 'Each of the 4 players must have a unique college Roll No.',
+        error: 'Each player in the squad must have a unique college Roll No.',
       });
     }
 
@@ -436,7 +544,7 @@ export function createApiRouter() {
       fs.writeFileSync(destPath, req.file.buffer);
     }
 
-    const prefix = game === 'freefire' ? 'FF' : 'BG';
+    const prefix = gameRow.shortCode;
     const now = new Date().toISOString();
     const initialPaymentStatus = inlineTransactionId ? 'under_verification' : 'awaiting_payment';
 
@@ -448,16 +556,14 @@ export function createApiRouter() {
         .prepare("SELECT COUNT(*) as cnt FROM teams WHERE game = ? AND registration_status != 'rejected'")
         .get(game) as { cnt: number };
 
-      if (countRow.cnt >= settings.max_teams_per_game) {
+      if (countRow.cnt >= maxTeams) {
         db.exec('ROLLBACK;');
         if (screenshotFilename) {
           const p = path.resolve(UPLOADS_DIR, screenshotFilename);
           if (fs.existsSync(p)) fs.unlinkSync(p);
         }
         return res.status(409).json({
-          error: `Maximum team capacity (${settings.max_teams_per_game}) for ${
-            game === 'freefire' ? 'Free Fire' : 'BGMI'
-          } has been reached.`,
+          error: `Maximum team capacity (${maxTeams}) for ${gameRow.name} has been reached.`,
         });
       }
 
@@ -472,9 +578,7 @@ export function createApiRouter() {
           if (fs.existsSync(p)) fs.unlinkSync(p);
         }
         return res.status(409).json({
-          error: `A team named "${teamName}" is already registered for ${
-            game === 'freefire' ? 'Free Fire' : 'BGMI'
-          }.`,
+          error: `A team named "${teamName}" is already registered for ${gameRow.name}.`,
         });
       }
 
@@ -507,17 +611,14 @@ export function createApiRouter() {
             if (fs.existsSync(fp)) fs.unlinkSync(fp);
           }
           return res.status(409).json({
-            error: `Player UID ${p.gameUid} (${p.inGameName}) is already registered in ${
-              game === 'freefire' ? 'Free Fire' : 'BGMI'
-            } (${dupUid.registration_id}).`,
+            error: `Player ID ${p.gameUid} (${p.inGameName}) is already registered in ${gameRow.name} (${dupUid.registration_id}).`,
           });
         }
 
         if (!settings.allow_cross_game_player) {
-          const otherGame = game === 'freefire' ? 'bgmi' : 'freefire';
           const crossDup = db
-            .prepare('SELECT t.registration_id FROM players pl JOIN teams t ON t.id = pl.team_id WHERE pl.game = ? AND pl.game_uid = ?')
-            .get(otherGame, p.gameUid) as { registration_id: string } | undefined;
+            .prepare('SELECT t.registration_id FROM players pl JOIN teams t ON t.id = pl.team_id WHERE pl.game != ? AND pl.game_uid = ?')
+            .get(game, p.gameUid) as { registration_id: string } | undefined;
           if (crossDup) {
             db.exec('ROLLBACK;');
             if (screenshotFilename) {
@@ -531,14 +632,15 @@ export function createApiRouter() {
         }
       }
 
-      // Generate atomic sequential Registration ID: FF001, BG001, etc.
+      // Generate atomic sequential Registration ID: FF001, BG001, VL001, etc.
       const lastRow = db
         .prepare('SELECT registration_id FROM teams WHERE game = ? ORDER BY id DESC LIMIT 1')
         .get(game) as { registration_id: string } | undefined;
 
       let nextNum = 1;
       if (lastRow?.registration_id) {
-        const parsedNum = parseInt(lastRow.registration_id.slice(2), 10);
+        const numMatch = lastRow.registration_id.match(/(\d+)$/);
+        const parsedNum = numMatch ? parseInt(numMatch[1], 10) : NaN;
         if (!Number.isNaN(parsedNum)) {
           nextNum = parsedNum + 1;
         }
@@ -549,9 +651,9 @@ export function createApiRouter() {
         .prepare(
           `INSERT INTO teams (
             registration_id, game, team_name, captain_name, captain_email, captain_phone,
-            college, department, semester, payment_status, registration_status,
+            college, department, semester, custom_responses_json, payment_status, registration_status,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?)`
         )
         .run(
           registrationId,
@@ -563,6 +665,7 @@ export function createApiRouter() {
           college,
           department,
           semester,
+          JSON.stringify(cleanCustomResponses),
           initialPaymentStatus,
           now,
           now
@@ -586,7 +689,7 @@ export function createApiRouter() {
           ) VALUES (?, ?, ?, ?, ?, ?, 'under_verification', ?)`
         ).run(
           teamId,
-          settings.entry_fee,
+          teamFee,
           inlineTransactionId,
           inlinePaymentDate,
           screenshotFilename,
@@ -614,8 +717,10 @@ export function createApiRouter() {
           registrationId,
           teamName,
           game,
+          gameTitle: gameRow.name,
+          teamSize: gameRow.teamSize,
           captainName,
-          entryFee: settings.entry_fee,
+          entryFee: teamFee,
           paymentStatus: paymentStatusLabel,
         });
         leaderStatus = leaderRes.sent
@@ -635,6 +740,7 @@ export function createApiRouter() {
           registrationId,
           teamName,
           game,
+          gameTitle: gameRow.name,
           captainName,
           captainEmail,
           captainPhone,
@@ -669,13 +775,15 @@ export function createApiRouter() {
         registration: {
           registrationId,
           game,
+          gameName: gameRow.name,
+          teamSize: gameRow.teamSize,
           teamName,
           captainName,
           captainEmail,
           college,
           department,
           semester,
-          entryFee: settings.entry_fee,
+          entryFee: teamFee,
           paymentStatus: initialPaymentStatus,
           registrationStatus: 'pending_approval',
           createdAt: now,
@@ -702,7 +810,7 @@ export function createApiRouter() {
     const registrationId = sanitizeText(regIdInput, 20).toUpperCase();
     const captainPhone = normalizePhone(phoneInput);
 
-    if (!/^(FF|BG)\d{3,}$/.test(registrationId) || !/^[6-9]\d{9}$/.test(captainPhone)) {
+    if (!/^[A-Z]{2,4}\d{3,}$/.test(registrationId) || !/^[6-9]\d{9}$/.test(captainPhone)) {
       return res.status(400).json({
         error: 'Please enter a valid Registration ID (e.g. FF001) and the 10-digit captain mobile number.',
       });
@@ -711,7 +819,7 @@ export function createApiRouter() {
     const team = db
       .prepare(
         `SELECT id, registration_id, game, team_name, captain_name, captain_phone,
-                college, department, semester, payment_status, registration_status,
+                college, department, semester, custom_responses_json, payment_status, registration_status,
                 group_id, match_id_label, created_at
          FROM teams WHERE registration_id = ?`
       )
@@ -722,6 +830,8 @@ export function createApiRouter() {
         error: 'No matching team found for that Registration ID and captain phone number.',
       });
     }
+
+    const gameRow = getGameRow(team.game);
 
     const players = db
       .prepare('SELECT slot, in_game_name, game_uid FROM players WHERE team_id = ? ORDER BY slot ASC')
@@ -760,15 +870,24 @@ export function createApiRouter() {
         }));
     }
 
+    let customResponses: Record<string, string> = {};
+    try {
+      customResponses = JSON.parse(team.custom_responses_json || '{}');
+    } catch {
+      customResponses = {};
+    }
+
     // Never expose raw phone numbers or payment screenshots in status lookup
     return res.json({
       registrationId: team.registration_id,
       game: team.game,
+      gameName: gameRow?.name || team.game.toUpperCase(),
       teamName: team.team_name,
       captainName: team.captain_name,
       college: team.college,
       department: team.department,
       semester: team.semester,
+      customResponses,
       paymentStatus: team.payment_status,
       registrationStatus: team.registration_status,
       groupId: team.group_id,
@@ -838,14 +957,12 @@ export function createApiRouter() {
       return res.status(400).json({ error: 'Payment for this team has already been verified.' });
     }
 
-    // Check settings if registration is closed & team wasn't already registered
     if (settings.registration_status !== 'open' && team.payment_status === 'awaiting_payment') {
       return res.status(403).json({
         error: 'Payment collection is currently closed pending college administration clearance.',
       });
     }
 
-    // Prevent reusing a transaction ID across teams
     const dupTx = db
       .prepare('SELECT id, team_id FROM payments WHERE UPPER(transaction_id) = ?')
       .get(transactionId) as { id: number; team_id: number } | undefined;
@@ -855,6 +972,9 @@ export function createApiRouter() {
         error: 'This Transaction ID / UTR has already been submitted. Each team must submit a unique payment transaction.',
       });
     }
+
+    const gameRow = getGameRow(team.game);
+    const amount = gameRow && gameRow.entryFee >= 0 ? gameRow.entryFee : settings.entry_fee;
 
     let screenshotFilename = '';
     let screenshotMime = '';
@@ -887,7 +1007,7 @@ export function createApiRouter() {
           team_id, amount, transaction_id, payment_date,
           screenshot_filename, screenshot_mime, status, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, 'under_verification', ?)`
-      ).run(team.id, settings.entry_fee, transactionId, paymentDate, screenshotFilename, screenshotMime, now);
+      ).run(team.id, amount, transactionId, paymentDate, screenshotFilename, screenshotMime, now);
 
       db.prepare("UPDATE teams SET payment_status = 'under_verification', updated_at = ? WHERE id = ?").run(now, team.id);
       db.exec('COMMIT;');
@@ -898,7 +1018,7 @@ export function createApiRouter() {
           registrationId: team.registration_id,
           teamName: team.team_name,
           game: team.game,
-          amount: settings.entry_fee,
+          amount,
           paymentStatus: 'under_verification',
           registrationStatus: team.registration_status,
           submittedAt: now,
@@ -928,7 +1048,8 @@ export function createApiRouter() {
     if (!settings.schedules_published) {
       return res.json({ published: false, matches: [] });
     }
-    const gameFilter = req.query.game === 'freefire' || req.query.game === 'bgmi' ? req.query.game : null;
+    const rawGame = typeof req.query.game === 'string' ? sanitizeText(req.query.game, 30).toLowerCase() : '';
+    const gameFilter = rawGame && rawGame !== 'all' ? rawGame : null;
     const rows = gameFilter
       ? (db
           .prepare(
@@ -960,30 +1081,26 @@ export function createApiRouter() {
   });
 
   router.get('/leaderboard', (req, res) => {
-    const g = req.query.game;
-    if (g === 'freefire' || g === 'bgmi') {
+    const g = typeof req.query.game === 'string' ? sanitizeText(req.query.game, 30).toLowerCase() : '';
+    if (g) {
       return res.json({
         game: g,
         leaderboard: computeLeaderboard(g),
       });
     }
-    return res.json({
-      freefire: computeLeaderboard('freefire'),
-      bgmi: computeLeaderboard('bgmi'),
-    });
+    const games = getAllGames(true);
+    const out: Record<string, any> = {};
+    for (const item of games) {
+      out[item.slug] = computeLeaderboard(item.slug);
+    }
+    return res.json(out);
   });
 
-  router.get('/leaderboard/freefire', (_req, res) => {
+  router.get('/leaderboard/:game', (req, res) => {
+    const game = sanitizeText(req.params.game, 30).toLowerCase();
     res.json({
-      game: 'freefire',
-      leaderboard: computeLeaderboard('freefire'),
-    });
-  });
-
-  router.get('/leaderboard/bgmi', (_req, res) => {
-    res.json({
-      game: 'bgmi',
-      leaderboard: computeLeaderboard('bgmi'),
+      game,
+      leaderboard: computeLeaderboard(game),
     });
   });
 
@@ -1315,9 +1432,19 @@ export function createApiRouter() {
 
   router.get('/admin/overview', requireAdmin, (_req, res) => {
     const settings = getSettingsRow();
+    const games = getAllGames(false);
     const totalTeams = (db.prepare('SELECT COUNT(*) as cnt FROM teams').get() as { cnt: number }).cnt;
-    const ffTeams = (db.prepare("SELECT COUNT(*) as cnt FROM teams WHERE game = 'freefire'").get() as { cnt: number }).cnt;
-    const bgmiTeams = (db.prepare("SELECT COUNT(*) as cnt FROM teams WHERE game = 'bgmi'").get() as { cnt: number }).cnt;
+    const gameCountsRows = db.prepare('SELECT game, COUNT(*) as cnt FROM teams GROUP BY game').all() as Array<{
+      game: string;
+      cnt: number;
+    }>;
+    const countsByGame: Record<string, number> = {};
+    for (const g of games) {
+      countsByGame[g.slug] = gameCountsRows.find((r) => r.game === g.slug)?.cnt || 0;
+    }
+
+    const ffTeams = countsByGame.freefire || 0;
+    const bgmiTeams = countsByGame.bgmi || 0;
     const pendingPayments = (
       db.prepare("SELECT COUNT(*) as cnt FROM teams WHERE payment_status IN ('awaiting_payment', 'payment_submitted', 'under_verification')").get() as {
         cnt: number;
@@ -1329,7 +1456,15 @@ export function createApiRouter() {
       db.prepare("SELECT COUNT(*) as cnt FROM teams WHERE registration_status IN ('rejected', 'disqualified')").get() as { cnt: number }
     ).cnt;
 
-    const totalCollectedAmount = verifiedPayments * settings.entry_fee;
+    const totalCollectedRow = db
+      .prepare(
+        `SELECT COALESCE(SUM(COALESCE(g.entry_fee, ?)), 0) as total
+         FROM teams t
+         LEFT JOIN games g ON g.slug = t.game
+         WHERE t.payment_status = 'payment_verified'`
+      )
+      .get(settings.entry_fee) as { total: number };
+    const totalCollectedAmount = Number(totalCollectedRow?.total || 0);
     const prizePoolAllocation =
       settings.ff_first_prize + settings.ff_runner_prize + settings.bgmi_first_prize + settings.bgmi_runner_prize;
 
@@ -1342,6 +1477,7 @@ export function createApiRouter() {
         totalTeams,
         freefireRegistrations: ffTeams,
         bgmiRegistrations: bgmiTeams,
+        countsByGame,
         pendingPayments,
         verifiedPayments,
         approvedTeams,
@@ -1358,7 +1494,8 @@ export function createApiRouter() {
   // ==========================================
 
   router.get('/admin/registrations', requireAdmin, (req, res) => {
-    const game = req.query.game === 'freefire' || req.query.game === 'bgmi' ? req.query.game : null;
+    const rawGame = typeof req.query.game === 'string' ? sanitizeText(req.query.game, 30).toLowerCase() : '';
+    const game = rawGame && rawGame !== 'all' ? rawGame : null;
     const paymentStatus = sanitizeText(req.query.paymentStatus || '', 40);
     const registrationStatus = sanitizeText(req.query.registrationStatus || '', 40);
     const q = sanitizeText(req.query.q || '', 60).toLowerCase();
@@ -1394,6 +1531,12 @@ export function createApiRouter() {
     const enriched = teams.map((t) => {
       const players = playersStmt.all(t.id) as any[];
       const latestPayment = paymentStmt.get(t.id) as any;
+      let customResponses: Record<string, string> = {};
+      try {
+        customResponses = JSON.parse(t.custom_responses_json || '{}');
+      } catch {
+        customResponses = {};
+      }
       return {
         id: t.id,
         registrationId: t.registration_id,
@@ -1405,6 +1548,7 @@ export function createApiRouter() {
         college: t.college,
         department: t.department,
         semester: t.semester,
+        customResponses,
         paymentStatus: t.payment_status,
         registrationStatus: t.registration_status,
         groupId: t.group_id,
@@ -1439,11 +1583,20 @@ export function createApiRouter() {
   });
 
   router.get('/admin/registrations/export', requireAdmin, (req: AuthenticatedRequest, res) => {
-    const game = req.query.game === 'freefire' || req.query.game === 'bgmi' ? req.query.game : null;
+    const rawGame = typeof req.query.game === 'string' ? sanitizeText(req.query.game, 30).toLowerCase() : '';
+    const game = rawGame && rawGame !== 'all' ? rawGame : null;
     const teams = game
       ? (db.prepare('SELECT * FROM teams WHERE game = ? ORDER BY id ASC').all(game) as any[])
       : (db.prepare('SELECT * FROM teams ORDER BY id ASC').all() as any[]);
     const playersStmt = db.prepare('SELECT slot, full_name, roll_no, in_game_name, game_uid FROM players WHERE team_id = ? ORDER BY slot ASC');
+
+    const playersByTeam = new Map<number, any[]>();
+    let maxPlayers = 4;
+    for (const t of teams) {
+      const pls = playersStmt.all(t.id) as any[];
+      playersByTeam.set(t.id, pls);
+      if (pls.length > maxPlayers) maxPlayers = pls.length;
+    }
 
     const headers = [
       'Registration ID',
@@ -1455,32 +1608,29 @@ export function createApiRouter() {
       'College',
       'Department',
       'Semester',
+      'Custom Fields',
       'Payment Status',
       'Registration Status',
       'Group',
       'Match ID',
-      'P1 Name',
-      'P1 Roll No',
-      'P1 IGN',
-      'P1 UID',
-      'P2 Name',
-      'P2 Roll No',
-      'P2 IGN',
-      'P2 UID',
-      'P3 Name',
-      'P3 Roll No',
-      'P3 IGN',
-      'P3 UID',
-      'P4 Name',
-      'P4 Roll No',
-      'P4 IGN',
-      'P4 UID',
-      'Registered At',
     ];
+    for (let i = 1; i <= maxPlayers; i++) {
+      headers.push(`P${i} Name`, `P${i} Roll No`, `P${i} IGN`, `P${i} UID`);
+    }
+    headers.push('Registered At');
 
     const lines = [headers.map(csvSafeCell).join(',')];
     for (const t of teams) {
-      const players = playersStmt.all(t.id) as any[];
+      const players = playersByTeam.get(t.id) || [];
+      let customSummary = '';
+      try {
+        const cr = JSON.parse(t.custom_responses_json || '{}') as Record<string, string>;
+        customSummary = Object.entries(cr)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(' | ');
+      } catch {
+        customSummary = '';
+      }
       const row = [
         t.registration_id,
         t.game.toUpperCase(),
@@ -1491,12 +1641,13 @@ export function createApiRouter() {
         t.college,
         t.department,
         t.semester,
+        customSummary,
         t.payment_status,
         t.registration_status,
         t.group_id,
         t.match_id_label,
       ];
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < maxPlayers; i++) {
         const p = players[i];
         row.push(p?.full_name || '', p?.roll_no || '', p?.in_game_name || '', p?.game_uid || '');
       }
@@ -1532,11 +1683,14 @@ export function createApiRouter() {
       `Approved ${team.team_name} (${team.game})`
     );
     if (team.captain_email) {
+      const gameRow = getGameRow(team.game);
       sendApprovalConfirmationEmail({
         to: team.captain_email,
         registrationId: team.registration_id,
         teamName: team.team_name,
         game: team.game,
+        gameTitle: gameRow?.name,
+        entryFee: gameRow?.entryFee,
       }).catch(() => {});
     }
     res.json({ success: true });
@@ -1737,7 +1891,7 @@ export function createApiRouter() {
 
   router.post('/admin/matches', requireAdmin, (req: AuthenticatedRequest, res) => {
     const schema = z.object({
-      game: z.enum(['freefire', 'bgmi']),
+      game: z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{2,30}$/),
       matchNumber: z.number().int().min(1).max(999),
       groupId: z.string().trim().min(1).max(40),
       participatingTeams: z.array(z.string().trim().max(20)).optional().default([]),
@@ -1757,6 +1911,10 @@ export function createApiRouter() {
     }
 
     const d = parsed.data;
+    const gameRow = getGameRow(d.game);
+    if (!gameRow) {
+      return res.status(400).json({ error: 'Selected game does not exist.' });
+    }
     const now = new Date().toISOString();
     const info = db
       .prepare(
@@ -1887,11 +2045,18 @@ export function createApiRouter() {
       return res.status(400).json({ error: 'Only approved teams can receive official match scores.' });
     }
 
-    const rule = db.prepare('SELECT kill_point_value, placement_points_json FROM scoring_rules WHERE game = ?').get(match.game) as {
-      kill_point_value: number;
-      placement_points_json: string;
+    const rule = (db.prepare('SELECT kill_point_value, placement_points_json FROM scoring_rules WHERE game = ?').get(match.game) as
+      | { kill_point_value: number; placement_points_json: string }
+      | undefined) || {
+      kill_point_value: 1,
+      placement_points_json: JSON.stringify({ '1': 10, '2': 6, '3': 5, '4': 4, '5': 3, '6': 2, '7': 1, '8': 1 }),
     };
-    const placementTable = JSON.parse(rule.placement_points_json) as Record<string, number>;
+    let placementTable: Record<string, number> = {};
+    try {
+      placementTable = JSON.parse(rule.placement_points_json || '{}');
+    } catch {
+      placementTable = {};
+    }
     const placementPoints =
       req.body?.placementPoints !== undefined && req.body?.placementPoints !== ''
         ? Math.max(0, Math.round(Number(req.body.placementPoints)))
@@ -1950,8 +2115,18 @@ export function createApiRouter() {
     }
     const placement = req.body?.placement !== undefined ? Math.max(1, Math.round(Number(req.body.placement))) : existing.placement;
     const kills = req.body?.kills !== undefined ? Math.max(0, Math.round(Number(req.body.kills))) : existing.kills;
-    const rule = db.prepare('SELECT kill_point_value, placement_points_json FROM scoring_rules WHERE game = ?').get(existing.game) as any;
-    const placementTable = JSON.parse(rule.placement_points_json);
+    const rule = (db.prepare('SELECT kill_point_value, placement_points_json FROM scoring_rules WHERE game = ?').get(existing.game) as
+      | { kill_point_value: number; placement_points_json: string }
+      | undefined) || {
+      kill_point_value: 1,
+      placement_points_json: '{}',
+    };
+    let placementTable: Record<string, number> = {};
+    try {
+      placementTable = JSON.parse(rule.placement_points_json || '{}');
+    } catch {
+      placementTable = {};
+    }
     const placementPoints =
       req.body?.placementPoints !== undefined
         ? Math.max(0, Math.round(Number(req.body.placementPoints)))
@@ -2046,6 +2221,9 @@ export function createApiRouter() {
   router.get('/admin/settings', requireAdmin, (_req, res) => {
     const s = getSettingsRow();
     const rules = db.prepare('SELECT * FROM scoring_rules').all() as any[];
+    const games = getAllGames(false);
+    const hasCustomQr = Boolean(s.payment_qr_filename);
+    const qrImageUrl = hasCustomQr ? `/api/payment-qr?v=${encodeURIComponent(s.updated_at)}` : '';
     res.json({
       settings: {
         tournamentName: s.tournament_name,
@@ -2066,6 +2244,8 @@ export function createApiRouter() {
         paymentAccountName: s.payment_account_name,
         paymentInstructions: s.payment_instructions,
         paymentDeadline: s.payment_deadline,
+        hasCustomQr,
+        qrImageUrl,
         screenshotUploadEnabled: Boolean(s.screenshot_upload_enabled),
         allowCrossGamePlayer: Boolean(s.allow_cross_game_player),
         schedulesPublished: Boolean(s.schedules_published),
@@ -2074,6 +2254,7 @@ export function createApiRouter() {
         contactPhone: s.contact_phone,
         organizerInfo: s.organizer_info,
       },
+      games,
       scoringRules: rules.map((r) => ({
         game: r.game,
         killPointValue: r.kill_point_value,
@@ -2098,7 +2279,8 @@ export function createApiRouter() {
         bgmi_first_prize = ?, bgmi_runner_prize = ?, bgmi_prize_confirmed = ?,
         payment_upi_id = ?, payment_account_name = ?, payment_instructions = ?, payment_deadline = ?,
         screenshot_upload_enabled = ?, allow_cross_game_player = ?, schedules_published = ?,
-        announcement_text = ?, contact_email = ?, contact_phone = ?, organizer_info = ?, updated_at = ?
+        announcement_text = ?, contact_email = ?, contact_phone = ?, organizer_info = ?,
+        user_customized = 1, updated_at = ?
        WHERE id = 1`
     ).run(
       b.tournamentName !== undefined ? sanitizeText(b.tournamentName, 80) : cur.tournament_name,
@@ -2106,7 +2288,7 @@ export function createApiRouter() {
       registrationStatus,
       b.registrationStart !== undefined ? sanitizeText(b.registrationStart, 40) : cur.registration_start,
       b.registrationEnd !== undefined ? sanitizeText(b.registrationEnd, 40) : cur.registration_end,
-      b.tournamentDate !== undefined ? sanitizeText(b.tournamentDate, 40) : cur.tournament_date,
+      b.tournamentDate !== undefined ? sanitizeText(b.tournamentDate, 60) : cur.tournament_date,
       b.venue !== undefined ? sanitizeText(b.venue, 120) : cur.venue,
       b.maxTeamsPerGame !== undefined ? Math.max(4, Math.round(Number(b.maxTeamsPerGame))) : cur.max_teams_per_game,
       b.ffFirstPrize !== undefined ? Math.max(0, Math.round(Number(b.ffFirstPrize))) : cur.ff_first_prize,
@@ -2135,16 +2317,315 @@ export function createApiRouter() {
       'UPDATE_SETTINGS',
       'settings',
       '1',
-      `Registration=${registrationStatus}, Fee=₹${b.entryFee ?? cur.entry_fee}, FF Prizes=${b.ffPrizeConfirmed ? 'Confirmed' : 'Pending'}, BGMI Prizes=${b.bgmiPrizeConfirmed ? 'Confirmed' : 'Pending'}`
+      `Registration=${registrationStatus}, Venue=${b.venue ?? cur.venue}, Closing=${b.registrationEnd ?? cur.registration_end}`
     );
 
     res.json({ success: true });
   });
 
+  // Upload or replace custom payment QR image
+  router.post('/admin/settings/payment-qr', requireAdmin, upload.single('qrImage'), (req: AuthenticatedRequest, res) => {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Please select a PNG, JPEG, or WebP QR code image (max 2 MB).' });
+    }
+    const detectedMime = detectImageMimeFromMagicBytes(req.file.buffer);
+    if (!detectedMime) {
+      return res.status(400).json({
+        error: 'Invalid QR image file. Only PNG, JPEG, or WebP images up to 2 MB are allowed.',
+      });
+    }
+
+    const cur = getSettingsRow();
+    const ext = detectedMime === 'image/png' ? 'png' : detectedMime === 'image/webp' ? 'webp' : 'jpg';
+    const qrFilename = `payment-qr-${crypto.randomUUID()}.${ext}`;
+    const destPath = path.resolve(UPLOADS_DIR, qrFilename);
+    if (!destPath.startsWith(UPLOADS_DIR + path.sep)) {
+      return res.status(400).json({ error: 'Invalid storage path.' });
+    }
+
+    fs.writeFileSync(destPath, req.file.buffer);
+
+    if (cur?.payment_qr_filename) {
+      const oldResolved = path.resolve(UPLOADS_DIR, path.basename(String(cur.payment_qr_filename)));
+      if (oldResolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(oldResolved)) {
+        try {
+          fs.unlinkSync(oldResolved);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(
+      'UPDATE settings SET payment_qr_filename = ?, payment_qr_mime = ?, user_customized = 1, updated_at = ? WHERE id = 1'
+    ).run(qrFilename, detectedMime, now);
+
+    logAudit(
+      req.admin?.id || null,
+      req.admin?.name || 'Admin',
+      'UPDATE_PAYMENT_QR',
+      'settings',
+      '1',
+      `Updated payment QR image (${detectedMime})`
+    );
+
+    res.json({
+      success: true,
+      hasCustomQr: true,
+      qrImageUrl: `/api/payment-qr?v=${encodeURIComponent(now)}`,
+    });
+  });
+
+  // Revert to default demo QR
+  router.delete('/admin/settings/payment-qr', requireAdmin, (req: AuthenticatedRequest, res) => {
+    const cur = getSettingsRow();
+    if (cur?.payment_qr_filename) {
+      const oldResolved = path.resolve(UPLOADS_DIR, path.basename(String(cur.payment_qr_filename)));
+      if (oldResolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(oldResolved)) {
+        try {
+          fs.unlinkSync(oldResolved);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(
+      "UPDATE settings SET payment_qr_filename = '', payment_qr_mime = '', user_customized = 1, updated_at = ? WHERE id = 1"
+    ).run(now);
+
+    logAudit(
+      req.admin?.id || null,
+      req.admin?.name || 'Admin',
+      'RESET_PAYMENT_QR',
+      'settings',
+      '1',
+      'Reverted payment QR to built-in demo QR'
+    );
+
+    res.json({ success: true, hasCustomQr: false, qrImageUrl: '' });
+  });
+
+  // ==========================================
+  // ADMIN MODULE 8: GAMES & CUSTOM FORMS
+  // ==========================================
+
+  router.get('/admin/games', requireAdmin, (_req, res) => {
+    res.json({ games: getAllGames(false) });
+  });
+
+  router.post('/admin/games', requireAdmin, (req: AuthenticatedRequest, res) => {
+    const parsed = gameConfigSchema.safeParse({
+      slug: req.body?.slug,
+      name: req.body?.name,
+      shortCode: req.body?.shortCode,
+      subtitle: req.body?.subtitle || '',
+      teamSize: Number(req.body?.teamSize ?? 4),
+      entryFee: Number(req.body?.entryFee ?? 99),
+      maxTeams: Number(req.body?.maxTeams ?? 48),
+      uidLabel: req.body?.uidLabel || 'Game UID / ID',
+      uidPattern: req.body?.uidPattern || '^[A-Za-z0-9_#-]{3,30}$',
+      uidHint: req.body?.uidHint || '',
+      requireRollNo: req.body?.requireRollNo !== false,
+      isActive: req.body?.isActive !== false,
+      customFields: Array.isArray(req.body?.customFields) ? req.body.customFields : [],
+    });
+
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid game configuration.' });
+    }
+
+    const d = parsed.data;
+    try {
+      new RegExp(d.uidPattern);
+    } catch {
+      return res.status(400).json({ error: 'UID validation regex pattern is invalid.' });
+    }
+
+    const existingSlug = db.prepare('SELECT slug FROM games WHERE slug = ?').get(d.slug);
+    if (existingSlug) {
+      return res.status(409).json({ error: `A game with slug "${d.slug}" already exists.` });
+    }
+    const existingCode = db.prepare('SELECT slug FROM games WHERE UPPER(short_code) = ?').get(d.shortCode);
+    if (existingCode) {
+      return res.status(409).json({ error: `Prefix "${d.shortCode}" is already used by another game.` });
+    }
+
+    const now = new Date().toISOString();
+    const maxSortRow = db.prepare('SELECT COALESCE(MAX(sort_order), 0) as maxOrder FROM games').get() as { maxOrder: number };
+    const nextOrder = Number(maxSortRow?.maxOrder || 0) + 1;
+
+    try {
+      db.exec('BEGIN IMMEDIATE;');
+      db.prepare(
+        `INSERT INTO games (
+          slug, name, short_code, subtitle, team_size, entry_fee, max_teams,
+          uid_label, uid_pattern, uid_hint, require_roll_no, custom_fields_json,
+          is_active, sort_order, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        d.slug,
+        sanitizeText(d.name, 50),
+        d.shortCode,
+        sanitizeText(d.subtitle || '', 80),
+        d.teamSize,
+        d.entryFee,
+        d.maxTeams,
+        sanitizeText(d.uidLabel, 40),
+        d.uidPattern,
+        sanitizeText(d.uidHint || '', 80),
+        d.requireRollNo ? 1 : 0,
+        JSON.stringify(d.customFields),
+        d.isActive ? 1 : 0,
+        nextOrder,
+        now
+      );
+
+      db.prepare(
+        'INSERT OR IGNORE INTO scoring_rules (game, kill_point_value, placement_points_json, tie_breaker_rule) VALUES (?, ?, ?, ?)'
+      ).run(
+        d.slug,
+        1,
+        JSON.stringify({ '1': 10, '2': 6, '3': 5, '4': 4, '5': 3, '6': 2, '7': 1, '8': 1 }),
+        'Higher total points, then total placement points, then total wins, then total kills.'
+      );
+
+      for (const pos of ['winner', 'runner_up'] as const) {
+        db.prepare(
+          `INSERT OR IGNORE INTO payouts (game, position, team_id, prize_amount, payment_reference, payment_date, status, verified_by_name, updated_at)
+           VALUES (?, ?, NULL, 0, '', '', 'pending', '', ?)`
+        ).run(d.slug, pos, now);
+      }
+      db.exec('COMMIT;');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK;');
+      } catch {
+        // ignore
+      }
+      console.error('Create game error:', err);
+      return res.status(500).json({ error: 'Failed to create game.' });
+    }
+
+    logAudit(
+      req.admin?.id || null,
+      req.admin?.name || 'Admin',
+      'CREATE_GAME',
+      'games',
+      d.slug,
+      `Added ${d.name} (${d.shortCode}), Squad=${d.teamSize}, Fee=₹${d.entryFee}, CustomFields=${d.customFields.length}`
+    );
+
+    return res.status(201).json({ success: true, game: getGameRow(d.slug) });
+  });
+
+  router.patch('/admin/games/:slug', requireAdmin, (req: AuthenticatedRequest, res) => {
+    const slug = sanitizeText(req.params.slug, 30).toLowerCase();
+    const existing = getGameRow(slug);
+    if (!existing) {
+      return res.status(404).json({ error: 'Game not found.' });
+    }
+
+    const parsed = gameConfigSchema.safeParse({
+      slug,
+      name: req.body?.name ?? existing.name,
+      shortCode: req.body?.shortCode ?? existing.shortCode,
+      subtitle: req.body?.subtitle ?? existing.subtitle,
+      teamSize: Number(req.body?.teamSize ?? existing.teamSize),
+      entryFee: Number(req.body?.entryFee ?? existing.entryFee),
+      maxTeams: Number(req.body?.maxTeams ?? existing.maxTeams),
+      uidLabel: req.body?.uidLabel ?? existing.uidLabel,
+      uidPattern: req.body?.uidPattern ?? existing.uidPattern,
+      uidHint: req.body?.uidHint ?? existing.uidHint,
+      requireRollNo: req.body?.requireRollNo !== undefined ? Boolean(req.body.requireRollNo) : existing.requireRollNo,
+      isActive: req.body?.isActive !== undefined ? Boolean(req.body.isActive) : existing.isActive,
+      customFields: req.body?.customFields !== undefined ? req.body.customFields : existing.customFields,
+    });
+
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid game configuration.' });
+    }
+
+    const d = parsed.data;
+    try {
+      new RegExp(d.uidPattern);
+    } catch {
+      return res.status(400).json({ error: 'UID validation regex pattern is invalid.' });
+    }
+
+    if (d.shortCode !== existing.shortCode) {
+      const conflict = db
+        .prepare('SELECT slug FROM games WHERE UPPER(short_code) = ? AND slug != ?')
+        .get(d.shortCode, slug);
+      if (conflict) {
+        return res.status(409).json({ error: `Prefix "${d.shortCode}" is already used by another game.` });
+      }
+    }
+
+    db.prepare(
+      `UPDATE games SET
+        name = ?, short_code = ?, subtitle = ?, team_size = ?, entry_fee = ?, max_teams = ?,
+        uid_label = ?, uid_pattern = ?, uid_hint = ?, require_roll_no = ?, custom_fields_json = ?,
+        is_active = ?
+       WHERE slug = ?`
+    ).run(
+      sanitizeText(d.name, 50),
+      d.shortCode,
+      sanitizeText(d.subtitle || '', 80),
+      d.teamSize,
+      d.entryFee,
+      d.maxTeams,
+      sanitizeText(d.uidLabel, 40),
+      d.uidPattern,
+      sanitizeText(d.uidHint || '', 80),
+      d.requireRollNo ? 1 : 0,
+      JSON.stringify(d.customFields),
+      d.isActive ? 1 : 0,
+      slug
+    );
+
+    logAudit(
+      req.admin?.id || null,
+      req.admin?.name || 'Admin',
+      'UPDATE_GAME',
+      'games',
+      slug,
+      `Updated ${d.name}: Squad=${d.teamSize}, Fee=₹${d.entryFee}, Active=${d.isActive}, Fields=${d.customFields.length}`
+    );
+
+    return res.json({ success: true, game: getGameRow(slug) });
+  });
+
+  router.delete('/admin/games/:slug', requireAdmin, (req: AuthenticatedRequest, res) => {
+    const slug = sanitizeText(req.params.slug, 30).toLowerCase();
+    const existing = getGameRow(slug);
+    if (!existing) {
+      return res.status(404).json({ error: 'Game not found.' });
+    }
+
+    const regCount = (db.prepare('SELECT COUNT(*) as cnt FROM teams WHERE game = ?').get(slug) as { cnt: number }).cnt;
+    if (regCount > 0) {
+      return res.status(409).json({
+        error: `Cannot delete ${existing.name} because ${regCount} team(s) are already registered. Turn off "Active" instead to hide it from new registrations.`,
+      });
+    }
+
+    db.exec('BEGIN IMMEDIATE;');
+    db.prepare('DELETE FROM games WHERE slug = ?').run(slug);
+    db.prepare('DELETE FROM scoring_rules WHERE game = ?').run(slug);
+    db.prepare('DELETE FROM payouts WHERE game = ?').run(slug);
+    db.exec('COMMIT;');
+
+    logAudit(req.admin?.id || null, req.admin?.name || 'Admin', 'DELETE_GAME', 'games', slug, `Deleted game ${existing.name}`);
+    return res.json({ success: true });
+  });
+
   router.patch('/admin/scoring-rules/:game', requireAdmin, (req: AuthenticatedRequest, res) => {
-    const game = req.params.game;
-    if (game !== 'freefire' && game !== 'bgmi') {
-      return res.status(400).json({ error: 'Invalid game parameter.' });
+    const game = sanitizeText(req.params.game, 30).toLowerCase();
+    if (!getGameRow(game)) {
+      return res.status(400).json({ error: 'Invalid or unknown game parameter.' });
     }
     const killPointValue = Math.max(0, Math.round(Number(req.body?.killPointValue ?? 1)));
     const tieBreakerRule = sanitizeText(req.body?.tieBreakerRule || '', 260);
@@ -2154,8 +2635,13 @@ export function createApiRouter() {
     }
 
     db.prepare(
-      'UPDATE scoring_rules SET kill_point_value = ?, placement_points_json = ?, tie_breaker_rule = ? WHERE game = ?'
-    ).run(killPointValue, JSON.stringify(placementPoints), tieBreakerRule, game);
+      `INSERT INTO scoring_rules (game, kill_point_value, placement_points_json, tie_breaker_rule)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(game) DO UPDATE SET
+         kill_point_value = excluded.kill_point_value,
+         placement_points_json = excluded.placement_points_json,
+         tie_breaker_rule = excluded.tie_breaker_rule`
+    ).run(game, killPointValue, JSON.stringify(placementPoints), tieBreakerRule);
 
     logAudit(req.admin?.id || null, req.admin?.name || 'Admin', 'UPDATE_SCORING_RULES', 'scoring_rules', game, `Kill=${killPointValue} pt`);
     res.json({ success: true });

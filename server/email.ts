@@ -99,16 +99,26 @@ export async function sendTransactionalEmail(params: SendEmailParams): Promise<E
   return { sent: false, provider: 'none' };
 }
 
+function resolveGameTitle(game: string, gameTitle?: string): string {
+  if (gameTitle && gameTitle.trim()) return gameTitle.trim();
+  if (game === 'freefire') return 'Free Fire';
+  if (game === 'bgmi') return 'BGMI';
+  return game.toUpperCase();
+}
+
 export async function sendRegistrationConfirmationEmail(opts: {
   to: string;
   registrationId: string;
   teamName: string;
-  game: 'freefire' | 'bgmi';
+  game: string;
+  gameTitle?: string;
+  teamSize?: number;
   captainName: string;
   entryFee: number;
   paymentStatus: string;
 }) {
-  const gameTitle = opts.game === 'freefire' ? 'Free Fire' : 'BGMI';
+  const gameTitle = resolveGameTitle(opts.game, opts.gameTitle);
+  const squadCount = opts.teamSize || 4;
   const safeName = escapeHtml(opts.captainName);
   const safeTeam = escapeHtml(opts.teamName);
   const safeId = escapeHtml(opts.registrationId);
@@ -118,10 +128,10 @@ export async function sendRegistrationConfirmationEmail(opts: {
     '',
     `Your squad "${opts.teamName}" has been registered for ${gameTitle} in the College Esports Championship.`,
     `Registration ID: ${opts.registrationId}`,
-    `Entry Fee: ₹${opts.entryFee} per 4-player team`,
+    `Entry Fee: ₹${opts.entryFee} per ${squadCount}-player team`,
     `Payment Status: ${opts.paymentStatus}`,
     '',
-    'Your team will be confirmed once an administrator verifies your ₹99 squad payment.',
+    `Your team will be confirmed once an administrator verifies your ₹${opts.entryFee} squad payment.`,
     'Support Contact: shivamkumarsv616@gmail.com | +91 8578828580',
   ].join('\n');
 
@@ -129,9 +139,9 @@ export async function sendRegistrationConfirmationEmail(opts: {
     <div style="font-family:Arial,sans-serif;background:#080B14;color:#FFFFFF;padding:24px;border-radius:12px;">
       <h2 style="color:#A78BFA;margin:0 0 12px;">College Esports Championship</h2>
       <p>Hello ${safeName},</p>
-      <p>Your squad <strong>${safeTeam}</strong> has been registered for <strong>${gameTitle}</strong>.</p>
+      <p>Your squad <strong>${safeTeam}</strong> has been registered for <strong>${escapeHtml(gameTitle)}</strong>.</p>
       <p><strong>Registration ID:</strong> <code>${safeId}</code><br/>
-      <strong>Entry Fee:</strong> ₹${opts.entryFee} per 4-player squad<br/>
+      <strong>Entry Fee:</strong> ₹${opts.entryFee} per ${squadCount}-player squad<br/>
       <strong>Payment Status:</strong> ${escapeHtml(opts.paymentStatus)}</p>
       <p style="color:#9CA3AF;font-size:13px;">Support: shivamkumarsv616@gmail.com · 8578828580</p>
     </div>
@@ -149,7 +159,8 @@ export async function sendNewRegistrationAdminEmail(opts: {
   adminEmail: string;
   registrationId: string;
   teamName: string;
-  game: 'freefire' | 'bgmi';
+  game: string;
+  gameTitle?: string;
   captainName: string;
   captainEmail: string;
   captainPhone: string;
@@ -157,7 +168,7 @@ export async function sendNewRegistrationAdminEmail(opts: {
   transactionId?: string;
   paymentStatus: string;
 }) {
-  const gameTitle = opts.game === 'freefire' ? 'Free Fire' : 'BGMI';
+  const gameTitle = resolveGameTitle(opts.game, opts.gameTitle);
   const safeTeam = escapeHtml(opts.teamName);
   const safeId = escapeHtml(opts.registrationId);
   const safeCaptain = escapeHtml(opts.captainName);
@@ -180,7 +191,7 @@ export async function sendNewRegistrationAdminEmail(opts: {
 
   const html = `
     <div style="font-family:Arial,sans-serif;background:#080B14;color:#FFFFFF;padding:24px;border-radius:12px;">
-      <h2 style="color:#A78BFA;margin:0 0 12px;">New ${gameTitle} Registration (${safeId})</h2>
+      <h2 style="color:#A78BFA;margin:0 0 12px;">New ${escapeHtml(gameTitle)} Registration (${safeId})</h2>
       <p><strong>Team:</strong> ${safeTeam}<br/>
       <strong>Captain:</strong> ${safeCaptain} (${safePhone})<br/>
       <strong>Email:</strong> ${safeEmail}<br/>
@@ -203,12 +214,15 @@ export async function sendApprovalConfirmationEmail(opts: {
   to: string;
   registrationId: string;
   teamName: string;
-  game: 'freefire' | 'bgmi';
+  game: string;
+  gameTitle?: string;
+  entryFee?: number;
 }) {
-  const gameTitle = opts.game === 'freefire' ? 'Free Fire' : 'BGMI';
+  const gameTitle = resolveGameTitle(opts.game, opts.gameTitle);
+  const fee = opts.entryFee ?? 99;
   const text = [
     `Congratulations! Team "${opts.teamName}" (${opts.registrationId}) is now APPROVED for ${gameTitle}.`,
-    'Your ₹99 squad payment has been verified by the organizing committee.',
+    `Your ₹${fee} squad payment has been verified by the organizing committee.`,
     'Visit the Check Status or Match Schedule pages to view your group and match times.',
   ].join('\n');
 

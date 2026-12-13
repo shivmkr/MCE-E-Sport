@@ -7,10 +7,15 @@ import {
   CreditCard,
   Download,
   Eye,
+  Gamepad2,
   LogOut,
+  Plus,
+  QrCode,
   Settings,
   Shield,
+  Trash2,
   Trophy,
+  Upload,
   Users,
   X,
   XCircle,
@@ -23,6 +28,8 @@ import {
   AdminTeamRecord,
   AdminUser,
   AuditLogRecord,
+  CustomFormField,
+  GameConfig,
   GameKey,
   MatchScheduleItem,
   ScoringRule,
@@ -49,7 +56,57 @@ type AdminTab =
   | 'matches'
   | 'scoring'
   | 'prizes'
+  | 'games'
   | 'settings';
+
+interface CustomFieldDraft {
+  id: string;
+  label: string;
+  type: 'text' | 'number' | 'select';
+  required: boolean;
+  placeholder: string;
+  optionsText: string;
+}
+
+interface GameEditorState {
+  slug: string;
+  name: string;
+  shortCode: string;
+  subtitle: string;
+  teamSize: number;
+  entryFee: number;
+  maxTeams: number;
+  uidLabel: string;
+  uidPattern: string;
+  uidHint: string;
+  requireRollNo: boolean;
+  isActive: boolean;
+  customFields: CustomFieldDraft[];
+}
+
+const createEmptyGameEditor = (): GameEditorState => ({
+  slug: '',
+  name: '',
+  shortCode: '',
+  subtitle: '',
+  teamSize: 4,
+  entryFee: 99,
+  maxTeams: 48,
+  uidLabel: 'In-Game ID',
+  uidPattern: '^[A-Za-z0-9_#-]{3,30}$',
+  uidHint: '3–30 alphanumeric characters',
+  requireRollNo: true,
+  isActive: true,
+  customFields: [],
+});
+
+const toDatetimeLocalValue = (val: string | undefined): string => {
+  if (!val) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(val)) {
+    return val.slice(0, 16);
+  }
+  return val;
+};
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onSettingsUpdated,
@@ -95,7 +152,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [payouts, setPayouts] = useState<AdminPayoutRecord[]>([]);
   const [supportMessages, setSupportMessages] = useState<SupportMessageRecord[]>([]);
   const [adminSettings, setAdminSettings] = useState<any>(null);
+  const [games, setGames] = useState<GameConfig[]>([]);
   const [scoringRules, setScoringRules] = useState<ScoringRule[]>([]);
+
+  // Games & Custom Form Builder state
+  const [editingGameSlug, setEditingGameSlug] = useState<string | null>(null);
+  const [gameEditor, setGameEditor] = useState<GameEditorState>(createEmptyGameEditor);
+  const [savingGame, setSavingGame] = useState(false);
+
+  // Payment QR upload state
+  const [qrFile, setQrFile] = useState<File | null>(null);
+  const [qrBusy, setQrBusy] = useState(false);
+  const [qrPreviewErr, setQrPreviewErr] = useState(false);
 
   // Module 1 filters & detail modal
   const [regSearch, setRegSearch] = useState('');
@@ -169,7 +237,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           apiFetch<{ matches: MatchScheduleItem[] }>('/api/admin/matches', { token: activeToken }),
           apiFetch<{ results: AdminResultRecord[] }>('/api/admin/results', { token: activeToken }),
           apiFetch<{ payouts: AdminPayoutRecord[] }>('/api/admin/payouts', { token: activeToken }),
-          apiFetch<{ settings: any; scoringRules: ScoringRule[] }>('/api/admin/settings', {
+          apiFetch<{ settings: any; games?: GameConfig[]; scoringRules: ScoringRule[] }>('/api/admin/settings', {
             token: activeToken,
           }),
           apiFetch<{ messages: SupportMessageRecord[] }>('/api/admin/support', {
@@ -185,6 +253,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setResults(resRes.results);
       setPayouts(payoutRes.payouts);
       setAdminSettings(setRes.settings);
+      setGames(setRes.games || []);
+      setQrPreviewErr(false);
       setScoringRules(setRes.scoringRules);
       setSupportMessages(supRes.messages);
 
@@ -646,6 +716,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     { id: 'matches', label: 'Match Schedule', icon: <Calendar className="w-4 h-4" /> },
     { id: 'scoring', label: 'Scoring', icon: <Trophy className="w-4 h-4" /> },
     { id: 'prizes', label: 'Prizes & Payouts', icon: <Trophy className="w-4 h-4" /> },
+    { id: 'games', label: 'Games & Forms', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'settings', label: 'Settings & Logs', icon: <Settings className="w-4 h-4" /> },
   ];
 
@@ -720,19 +791,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      const nextStatus =
-                        adminSettings.registrationStatus === 'open' ? 'closed' : 'open';
-                      await apiFetch('/api/admin/settings', {
-                        method: 'PATCH',
-                        token,
-                        body: JSON.stringify({ registrationStatus: nextStatus }),
-                      });
-                      await loadAllAdminData(token);
-                      onSettingsUpdated();
-                      showToast(
-                        'ok',
-                        `Registration is now ${nextStatus.toUpperCase()}.`
-                      );
+                      try {
+                        const nextStatus =
+                          adminSettings.registrationStatus === 'open' ? 'closed' : 'open';
+                        await apiFetch('/api/admin/settings', {
+                          method: 'PATCH',
+                          token,
+                          body: JSON.stringify({ registrationStatus: nextStatus }),
+                        });
+                        await loadAllAdminData(token);
+                        onSettingsUpdated();
+                        showToast(
+                          'ok',
+                          `Registration is now ${nextStatus.toUpperCase()}.`
+                        );
+                      } catch (err: any) {
+                        showToast('err', err.message || 'Failed to update registration status');
+                      }
                     }}
                     className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
                       adminSettings.registrationStatus === 'open'
@@ -750,8 +825,15 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {[
                   { label: 'Total Registered Teams', val: stats.totalTeams },
-                  { label: 'Free Fire Squads', val: stats.freefireRegistrations },
-                  { label: 'BGMI Squads', val: stats.bgmiRegistrations },
+                  ...(games.length > 0
+                    ? games.map((g) => ({
+                        label: `${g.name} Squads`,
+                        val: stats.countsByGame?.[g.slug] ?? 0,
+                      }))
+                    : [
+                        { label: 'Free Fire Squads', val: stats.freefireRegistrations },
+                        { label: 'BGMI Squads', val: stats.bgmiRegistrations },
+                      ]),
                   { label: 'Pending Payments', val: stats.pendingPayments },
                   { label: 'Verified Payments', val: stats.verifiedPayments },
                   { label: 'Approved Teams', val: stats.approvedTeams },
@@ -821,8 +903,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   className="px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-xs text-white min-h-[42px]"
                 >
                   <option value="all">All Games</option>
-                  <option value="freefire">Free Fire</option>
-                  <option value="bgmi">BGMI</option>
+                  {games.map((g) => (
+                    <option key={g.slug} value={g.slug}>
+                      {g.name}
+                    </option>
+                  ))}
                 </select>
                 <select
                   value={regPayFilter}
@@ -934,14 +1019,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await apiFetch(`/api/admin/registrations/${t.id}/reject`, {
-                                    method: 'PATCH',
-                                    token,
-                                    body: JSON.stringify({ reason: 'Rejected by organizer' }),
-                                  });
-                                  await loadAllAdminData(token);
-                                  onSettingsUpdated();
-                                  showToast('ok', `Rejected ${t.registrationId}`);
+                                  try {
+                                    await apiFetch(`/api/admin/registrations/${t.id}/reject`, {
+                                      method: 'PATCH',
+                                      token,
+                                      body: JSON.stringify({ reason: 'Rejected by organizer' }),
+                                    });
+                                    await loadAllAdminData(token);
+                                    onSettingsUpdated();
+                                    showToast('ok', `Rejected ${t.registrationId}`);
+                                  } catch (err: any) {
+                                    showToast('err', err.message || 'Failed to reject team');
+                                  }
                                 }}
                                 className="px-2.5 py-1.5 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444]"
                               >
@@ -1029,15 +1118,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiFetch(`/api/admin/payments/${p.id}/verify`, {
-                              method: 'PATCH',
-                              token,
-                              body: JSON.stringify({
-                                adminNote: paymentNotes[p.id] || 'Verified against bank statement',
-                              }),
-                            });
-                            await loadAllAdminData(token);
-                            showToast('ok', `Verified payment ${p.transactionId}`);
+                            try {
+                              await apiFetch(`/api/admin/payments/${p.id}/verify`, {
+                                method: 'PATCH',
+                                token,
+                                body: JSON.stringify({
+                                  adminNote: paymentNotes[p.id] || 'Verified against bank statement',
+                                }),
+                              });
+                              await loadAllAdminData(token);
+                              onSettingsUpdated();
+                              showToast('ok', `Verified payment ${p.transactionId}`);
+                            } catch (err: any) {
+                              showToast('err', err.message || 'Failed to verify payment');
+                            }
                           }}
                           className="px-4 py-2 rounded-lg bg-[#22C55E] text-[#080B14] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[38px]"
                         >
@@ -1047,15 +1141,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiFetch(`/api/admin/payments/${p.id}/reject`, {
-                              method: 'PATCH',
-                              token,
-                              body: JSON.stringify({
-                                adminNote: paymentNotes[p.id] || 'Reference not found in statement',
-                              }),
-                            });
-                            await loadAllAdminData(token);
-                            showToast('ok', `Rejected payment ${p.transactionId}`);
+                            try {
+                              await apiFetch(`/api/admin/payments/${p.id}/reject`, {
+                                method: 'PATCH',
+                                token,
+                                body: JSON.stringify({
+                                  adminNote: paymentNotes[p.id] || 'Reference not found in statement',
+                                }),
+                              });
+                              await loadAllAdminData(token);
+                              onSettingsUpdated();
+                              showToast('ok', `Rejected payment ${p.transactionId}`);
+                            } catch (err: any) {
+                              showToast('err', err.message || 'Failed to reject payment');
+                            }
                           }}
                           className="px-4 py-2 rounded-lg bg-[#EF4444]/20 border border-[#EF4444]/50 text-[#EF4444] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[38px]"
                         >
@@ -1136,13 +1235,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiFetch(`/api/admin/registrations/${t.id}`, {
-                              method: 'PATCH',
-                              token,
-                              body: JSON.stringify(teamDrafts[t.id]),
-                            });
-                            await loadAllAdminData(token);
-                            showToast('ok', `Updated ${t.registrationId}`);
+                            try {
+                              await apiFetch(`/api/admin/registrations/${t.id}`, {
+                                method: 'PATCH',
+                                token,
+                                body: JSON.stringify(teamDrafts[t.id]),
+                              });
+                              await loadAllAdminData(token);
+                              showToast('ok', `Updated ${t.registrationId}`);
+                            } catch (err: any) {
+                              showToast('err', err.message || 'Failed to update team group');
+                            }
                           }}
                           className="px-3 py-2 rounded-lg bg-[#8B5CF6] text-white text-xs font-semibold"
                         >
@@ -1151,14 +1254,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiFetch(`/api/admin/registrations/${t.id}`, {
-                              method: 'PATCH',
-                              token,
-                              body: JSON.stringify({ registrationStatus: 'disqualified' }),
-                            });
-                            await loadAllAdminData(token);
-                            onSettingsUpdated();
-                            showToast('ok', `Disqualified ${t.registrationId}`);
+                            try {
+                              await apiFetch(`/api/admin/registrations/${t.id}`, {
+                                method: 'PATCH',
+                                token,
+                                body: JSON.stringify({ registrationStatus: 'disqualified' }),
+                              });
+                              await loadAllAdminData(token);
+                              onSettingsUpdated();
+                              showToast('ok', `Disqualified ${t.registrationId}`);
+                            } catch (err: any) {
+                              showToast('err', err.message || 'Failed to disqualify team');
+                            }
                           }}
                           className="px-3 py-2 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444] text-xs font-semibold"
                         >
@@ -1180,27 +1287,31 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  const participatingTeams = newMatch.participatingTeamsText
-                    .split(',')
-                    .map((s) => s.trim().toUpperCase())
-                    .filter(Boolean);
-                  await apiFetch('/api/admin/matches', {
-                    method: 'POST',
-                    token,
-                    body: JSON.stringify({
-                      game: newMatch.game,
-                      matchNumber: Number(newMatch.matchNumber),
-                      groupId: newMatch.groupId,
-                      participatingTeams,
-                      matchDate: newMatch.matchDate,
-                      matchTime: newMatch.matchTime,
-                      instructions: newMatch.instructions,
-                      status: newMatch.status,
-                      isPublished: newMatch.isPublished,
-                    }),
-                  });
-                  await loadAllAdminData(token);
-                  showToast('ok', 'Match scheduled.');
+                  try {
+                    const participatingTeams = newMatch.participatingTeamsText
+                      .split(',')
+                      .map((s) => s.trim().toUpperCase())
+                      .filter(Boolean);
+                    await apiFetch('/api/admin/matches', {
+                      method: 'POST',
+                      token,
+                      body: JSON.stringify({
+                        game: newMatch.game,
+                        matchNumber: Number(newMatch.matchNumber),
+                        groupId: newMatch.groupId,
+                        participatingTeams,
+                        matchDate: newMatch.matchDate,
+                        matchTime: newMatch.matchTime,
+                        instructions: newMatch.instructions,
+                        status: newMatch.status,
+                        isPublished: newMatch.isPublished,
+                      }),
+                    });
+                    await loadAllAdminData(token);
+                    showToast('ok', 'Match scheduled.');
+                  } catch (err: any) {
+                    showToast('err', err.message || 'Failed to publish match');
+                  }
                 }}
                 className="bg-esports-card rounded-2xl p-6 space-y-4"
               >
@@ -1211,8 +1322,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     onChange={(e) => setNewMatch((p) => ({ ...p, game: e.target.value as GameKey }))}
                     className="px-3 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-xs text-white"
                   >
-                    <option value="freefire">Free Fire</option>
-                    <option value="bgmi">BGMI</option>
+                    {games.map((g) => (
+                      <option key={g.slug} value={g.slug}>
+                        {g.name}
+                      </option>
+                    ))}
                   </select>
                   <input
                     type="number"
@@ -1292,13 +1406,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <select
                         value={m.status}
                         onChange={async (e) => {
-                          await apiFetch(`/api/admin/matches/${m.id}`, {
-                            method: 'PATCH',
-                            token,
-                            body: JSON.stringify({ status: e.target.value }),
-                          });
-                          await loadAllAdminData(token);
-                          showToast('ok', `Match #${m.matchNumber} status updated`);
+                          try {
+                            await apiFetch(`/api/admin/matches/${m.id}`, {
+                              method: 'PATCH',
+                              token,
+                              body: JSON.stringify({ status: e.target.value }),
+                            });
+                            await loadAllAdminData(token);
+                            showToast('ok', `Match #${m.matchNumber} status updated`);
+                          } catch (err: any) {
+                            showToast('err', err.message || 'Failed to update match status');
+                          }
                         }}
                         className="px-2.5 py-1.5 rounded-lg bg-[#111827] border border-white/10 text-white"
                       >
@@ -1310,9 +1428,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          await apiFetch(`/api/admin/matches/${m.id}`, { method: 'DELETE', token });
-                          await loadAllAdminData(token);
-                          showToast('ok', 'Match deleted');
+                          try {
+                            await apiFetch(`/api/admin/matches/${m.id}`, { method: 'DELETE', token });
+                            await loadAllAdminData(token);
+                            showToast('ok', 'Match deleted');
+                          } catch (err: any) {
+                            showToast('err', err.message || 'Failed to delete match');
+                          }
                         }}
                         className="px-2.5 py-1.5 rounded-lg bg-[#EF4444]/15 text-[#EF4444]"
                       >
@@ -1592,7 +1714,635 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           )}
 
-          {/* MODULE 7: SETTINGS, RULES & SUPPORT MESSAGES */}
+          {/* MODULE 7: GAMES & CUSTOM REGISTRATION FORMS */}
+          {activeTab === 'games' && (
+            <div className="space-y-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="font-display text-3xl font-bold text-white">
+                    Games &amp; Custom Registration Forms
+                  </h1>
+                  <p className="text-xs text-[#9CA3AF] mt-1">
+                    Add new tournament games and customize registration form fields permanently. Changes persist across restarts.
+                  </p>
+                </div>
+                {editingGameSlug && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingGameSlug(null);
+                      setGameEditor(createEmptyGameEditor());
+                    }}
+                    className="btn-glass px-4 py-2 rounded-lg text-xs font-semibold text-white"
+                  >
+                    + Create New Game
+                  </button>
+                )}
+              </div>
+
+              {/* Existing Games Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {games.map((g) => (
+                  <div
+                    key={g.slug}
+                    className="bg-esports-card hover-shift rounded-2xl p-5 space-y-3 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[#A78BFA] font-bold">
+                            {g.shortCode} · {g.slug}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              g.isActive
+                                ? 'bg-[#22C55E]/15 text-[#22C55E]'
+                                : 'bg-[#EF4444]/15 text-[#EF4444]'
+                            }`}
+                          >
+                            {g.isActive ? 'Active' : 'Hidden'}
+                          </span>
+                        </div>
+                        <h3 className="font-display text-xl font-bold text-white mt-0.5">
+                          {g.name}
+                        </h3>
+                        {g.subtitle && <p className="text-[#9CA3AF]">{g.subtitle}</p>}
+                      </div>
+                      <span className="font-mono text-white font-semibold">₹{g.entryFee}</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 py-2 border-y border-white/10 text-[#9CA3AF]">
+                      <div>
+                        Squad: <strong className="text-white">{g.teamSize}</strong>
+                      </div>
+                      <div>
+                        Max: <strong className="text-white">{g.maxTeams}</strong>
+                      </div>
+                      <div>
+                        Custom Fields: <strong className="text-white">{g.customFields.length}</strong>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingGameSlug(g.slug);
+                          setGameEditor({
+                            slug: g.slug,
+                            name: g.name,
+                            shortCode: g.shortCode,
+                            subtitle: g.subtitle || '',
+                            teamSize: g.teamSize,
+                            entryFee: g.entryFee,
+                            maxTeams: g.maxTeams,
+                            uidLabel: g.uidLabel,
+                            uidPattern: g.uidPattern,
+                            uidHint: g.uidHint || '',
+                            requireRollNo: g.requireRollNo,
+                            isActive: g.isActive,
+                            customFields: (g.customFields || []).map((cf) => ({
+                              id: cf.id,
+                              label: cf.label,
+                              type: cf.type,
+                              required: cf.required,
+                              placeholder: cf.placeholder || '',
+                              optionsText: (cf.options || []).join(', '),
+                            })),
+                          });
+                        }}
+                        className="btn-glass px-3 py-1.5 rounded-lg font-semibold text-white"
+                      >
+                        Edit Game &amp; Form
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await apiFetch(`/api/admin/games/${g.slug}`, {
+                              method: 'PATCH',
+                              token,
+                              body: JSON.stringify({ isActive: !g.isActive }),
+                            });
+                            await loadAllAdminData(token);
+                            onSettingsUpdated();
+                            showToast(
+                              'ok',
+                              `${g.name} is now ${!g.isActive ? 'Active' : 'Hidden'}.`
+                            );
+                          } catch (err: any) {
+                            showToast('err', err.message || 'Failed to update game');
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#111827] border border-white/10 text-[#9CA3AF] hover:text-white font-semibold"
+                      >
+                        {g.isActive ? 'Hide Game' : 'Activate Game'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await apiFetch(`/api/admin/games/${g.slug}`, {
+                              method: 'DELETE',
+                              token,
+                            });
+                            if (editingGameSlug === g.slug) {
+                              setEditingGameSlug(null);
+                              setGameEditor(createEmptyGameEditor());
+                            }
+                            await loadAllAdminData(token);
+                            onSettingsUpdated();
+                            showToast('ok', `Deleted ${g.name}.`);
+                          } catch (err: any) {
+                            showToast('err', err.message || 'Could not delete game');
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#EF4444]/15 text-[#EF4444] font-semibold ml-auto"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Add / Edit Game + Custom Registration Form Builder */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSavingGame(true);
+                  try {
+                    const customFieldsPayload: CustomFormField[] = gameEditor.customFields
+                      .filter((f) => f.label.trim().length > 0)
+                      .map((f, idx) => {
+                        const cleanId =
+                          (f.id || f.label)
+                            .toLowerCase()
+                            .replace(/[^a-z0-9_]+/g, '_')
+                            .replace(/^_+|_+$/g, '') || `field_${idx + 1}`;
+                        return {
+                          id: cleanId.slice(0, 32),
+                          label: f.label.trim(),
+                          type: f.type,
+                          required: f.required,
+                          placeholder: f.placeholder.trim(),
+                          options:
+                            f.type === 'select'
+                              ? f.optionsText
+                                  .split(',')
+                                  .map((o) => o.trim())
+                                  .filter(Boolean)
+                              : undefined,
+                        };
+                      });
+
+                    const payload = {
+                      slug: gameEditor.slug.trim().toLowerCase(),
+                      name: gameEditor.name.trim(),
+                      shortCode: gameEditor.shortCode.trim().toUpperCase(),
+                      subtitle: gameEditor.subtitle.trim(),
+                      teamSize: Number(gameEditor.teamSize),
+                      entryFee: Number(gameEditor.entryFee),
+                      maxTeams: Number(gameEditor.maxTeams),
+                      uidLabel: gameEditor.uidLabel.trim(),
+                      uidPattern: gameEditor.uidPattern.trim(),
+                      uidHint: gameEditor.uidHint.trim(),
+                      requireRollNo: gameEditor.requireRollNo,
+                      isActive: gameEditor.isActive,
+                      customFields: customFieldsPayload,
+                    };
+
+                    if (editingGameSlug) {
+                      await apiFetch(`/api/admin/games/${editingGameSlug}`, {
+                        method: 'PATCH',
+                        token,
+                        body: JSON.stringify(payload),
+                      });
+                      showToast('ok', `Updated ${payload.name} and its registration form.`);
+                    } else {
+                      await apiFetch('/api/admin/games', {
+                        method: 'POST',
+                        token,
+                        body: JSON.stringify(payload),
+                      });
+                      showToast('ok', `Added new game "${payload.name}" with custom form.`);
+                    }
+
+                    setEditingGameSlug(null);
+                    setGameEditor(createEmptyGameEditor());
+                    await loadAllAdminData(token);
+                    onSettingsUpdated();
+                  } catch (err: any) {
+                    showToast('err', err.message || 'Unable to save game configuration');
+                  } finally {
+                    setSavingGame(false);
+                  }
+                }}
+                className="bg-esports-card rounded-2xl p-6 space-y-6 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <h2 className="font-display text-2xl font-bold text-white">
+                    {editingGameSlug ? `Edit Game: ${gameEditor.name}` : 'Add New Tournament Game'}
+                  </h2>
+                  {editingGameSlug && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingGameSlug(null);
+                        setGameEditor(createEmptyGameEditor());
+                      }}
+                      className="text-[#9CA3AF] hover:text-white"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Game Title *</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={50}
+                      value={gameEditor.name}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setGameEditor((prev) => {
+                          if (editingGameSlug) return { ...prev, name: val };
+                          const autoSlug = val
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, '-')
+                            .replace(/^-+|-+$/g, '')
+                            .slice(0, 30);
+                          const autoCode = val
+                            .replace(/[^a-zA-Z0-9]/g, '')
+                            .toUpperCase()
+                            .slice(0, 2);
+                          return {
+                            ...prev,
+                            name: val,
+                            slug: prev.slug === '' || prev.slug === prev.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) ? autoSlug : prev.slug,
+                            shortCode: prev.shortCode === '' || prev.shortCode === prev.name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 2) ? autoCode : prev.shortCode,
+                          };
+                        });
+                      }}
+                      placeholder="e.g. Valorant"
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Game Slug (URL/DB Key) *</span>
+                    <input
+                      type="text"
+                      required
+                      disabled={Boolean(editingGameSlug)}
+                      maxLength={30}
+                      value={gameEditor.slug}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({
+                          ...p,
+                          slug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''),
+                        }))
+                      }
+                      placeholder="e.g. valorant"
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white disabled:opacity-60"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Registration ID Prefix (2–4 Letters) *</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={4}
+                      value={gameEditor.shortCode}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({
+                          ...p,
+                          shortCode: e.target.value.toUpperCase().replace(/[^A-Z]/g, ''),
+                        }))
+                      }
+                      placeholder="e.g. VL"
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Subtitle / Category</span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={gameEditor.subtitle}
+                      onChange={(e) => setGameEditor((p) => ({ ...p, subtitle: e.target.value }))}
+                      placeholder="e.g. 5v5 Tactical Shooter"
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Players per Team (1–10) *</span>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={10}
+                      value={gameEditor.teamSize}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({ ...p, teamSize: Number(e.target.value) }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Entry Fee per Team (₹) *</span>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      value={gameEditor.entryFee}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({ ...p, entryFee: Number(e.target.value) }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Max Teams Capacity *</span>
+                    <input
+                      type="number"
+                      required
+                      min={4}
+                      max={500}
+                      value={gameEditor.maxTeams}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({ ...p, maxTeams: Number(e.target.value) }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Player UID / Tag Label *</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={40}
+                      value={gameEditor.uidLabel}
+                      onChange={(e) => setGameEditor((p) => ({ ...p, uidLabel: e.target.value }))}
+                      placeholder="e.g. Riot ID#Tag"
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">UID Hint Text</span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={gameEditor.uidHint}
+                      onChange={(e) => setGameEditor((p) => ({ ...p, uidHint: e.target.value }))}
+                      placeholder="e.g. Player#IN1"
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1 sm:col-span-2 lg:col-span-3">
+                    <span className="text-[#9CA3AF]">UID Validation Regex Pattern *</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={gameEditor.uidPattern}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({ ...p, uidPattern: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-6 pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer text-white">
+                    <input
+                      type="checkbox"
+                      checked={gameEditor.requireRollNo}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({ ...p, requireRollNo: e.target.checked }))
+                      }
+                      className="accent-[#8B5CF6]"
+                    />
+                    <span>Require College Roll No. for Every Player</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-white">
+                    <input
+                      type="checkbox"
+                      checked={gameEditor.isActive}
+                      onChange={(e) =>
+                        setGameEditor((p) => ({ ...p, isActive: e.target.checked }))
+                      }
+                      className="accent-[#8B5CF6]"
+                    />
+                    <span>Active &amp; Visible for Public Registration</span>
+                  </label>
+                </div>
+
+                {/* Custom Registration Form Fields Builder */}
+                <div className="pt-4 border-t border-white/10 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-white">
+                        Custom Registration Form Fields ({gameEditor.customFields.length})
+                      </h3>
+                      <p className="text-[11px] text-[#9CA3AF]">
+                        Add extra fields shown specifically when students register for this game (e.g., Peak Rank, Discord ID, Device Model).
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGameEditor((p) => ({
+                          ...p,
+                          customFields: [
+                            ...p.customFields,
+                            {
+                              id: `custom_${p.customFields.length + 1}`,
+                              label: '',
+                              type: 'text',
+                              required: true,
+                              placeholder: '',
+                              optionsText: '',
+                            },
+                          ],
+                        }))
+                      }
+                      className="btn-glass px-3 py-2 rounded-lg font-semibold text-white inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#A78BFA]" />
+                      <span>Add Form Field</span>
+                    </button>
+                  </div>
+
+                  {gameEditor.customFields.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-[#111827] border border-white/10 text-[#9CA3AF]">
+                      No extra custom fields added yet. Standard team, college, roll number, player roster, and QR payment fields are always included automatically.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {gameEditor.customFields.map((field, idx) => (
+                        <div
+                          key={idx}
+                          className="p-4 rounded-xl bg-[#111827] border border-white/10 space-y-3"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                            <label className="space-y-1 sm:col-span-2">
+                              <span className="text-[#9CA3AF]">Field Label *</span>
+                              <input
+                                type="text"
+                                required
+                                value={field.label}
+                                onChange={(e) => {
+                                  const labelVal = e.target.value;
+                                  setGameEditor((p) => {
+                                    const next = [...p.customFields];
+                                    next[idx] = {
+                                      ...next[idx],
+                                      label: labelVal,
+                                      id:
+                                        labelVal
+                                          .toLowerCase()
+                                          .replace(/[^a-z0-9]+/g, '_')
+                                          .replace(/^_+|_+$/g, '')
+                                          .slice(0, 32) || `field_${idx + 1}`,
+                                    };
+                                    return { ...p, customFields: next };
+                                  });
+                                }}
+                                placeholder="e.g. Captain Discord ID or Peak Rank"
+                                className="w-full px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 text-white"
+                              />
+                            </label>
+
+                            <label className="space-y-1">
+                              <span className="text-[#9CA3AF]">Input Type</span>
+                              <select
+                                value={field.type}
+                                onChange={(e) =>
+                                  setGameEditor((p) => {
+                                    const next = [...p.customFields];
+                                    next[idx] = {
+                                      ...next[idx],
+                                      type: e.target.value as 'text' | 'number' | 'select',
+                                    };
+                                    return { ...p, customFields: next };
+                                  })
+                                }
+                                className="w-full px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 text-white"
+                              >
+                                <option value="text">Text</option>
+                                <option value="number">Number</option>
+                                <option value="select">Dropdown (Select)</option>
+                              </select>
+                            </label>
+
+                            <div className="flex items-center justify-between gap-2 pb-1">
+                              <label className="flex items-center gap-1.5 text-white cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={field.required}
+                                  onChange={(e) =>
+                                    setGameEditor((p) => {
+                                      const next = [...p.customFields];
+                                      next[idx] = { ...next[idx], required: e.target.checked };
+                                      return { ...p, customFields: next };
+                                    })
+                                  }
+                                  className="accent-[#8B5CF6]"
+                                />
+                                <span>Required</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGameEditor((p) => ({
+                                    ...p,
+                                    customFields: p.customFields.filter((_, i) => i !== idx),
+                                  }))
+                                }
+                                className="p-2 rounded-lg bg-[#EF4444]/15 text-[#EF4444]"
+                                title="Remove field"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {field.type === 'select' ? (
+                            <label className="block space-y-1">
+                              <span className="text-[#9CA3AF]">
+                                Dropdown Options (comma-separated) *
+                              </span>
+                              <input
+                                type="text"
+                                required
+                                value={field.optionsText}
+                                onChange={(e) =>
+                                  setGameEditor((p) => {
+                                    const next = [...p.customFields];
+                                    next[idx] = { ...next[idx], optionsText: e.target.value };
+                                    return { ...p, customFields: next };
+                                  })
+                                }
+                                placeholder="e.g. Bronze-Gold, Platinum-Diamond, Ascendant+"
+                                className="w-full px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 text-white"
+                              />
+                            </label>
+                          ) : (
+                            <label className="block space-y-1">
+                              <span className="text-[#9CA3AF]">Placeholder Hint</span>
+                              <input
+                                type="text"
+                                value={field.placeholder}
+                                onChange={(e) =>
+                                  setGameEditor((p) => {
+                                    const next = [...p.customFields];
+                                    next[idx] = { ...next[idx], placeholder: e.target.value };
+                                    return { ...p, customFields: next };
+                                  })
+                                }
+                                placeholder="Optional helper text"
+                                className="w-full px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 text-white"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingGame}
+                  className="btn-esports-primary px-6 py-3 rounded-lg font-semibold"
+                >
+                  {savingGame
+                    ? 'Saving Game...'
+                    : editingGameSlug
+                    ? 'Save Game & Custom Form Changes'
+                    : 'Create Game & Publish Form'}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* MODULE 8: SETTINGS, QR CODE, RULES & SUPPORT MESSAGES */}
           {activeTab === 'settings' && adminSettings && (
             <div className="space-y-8">
               <h1 className="font-display text-3xl font-bold text-white">
@@ -1602,14 +2352,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await apiFetch('/api/admin/settings', {
-                    method: 'PATCH',
-                    token,
-                    body: JSON.stringify(adminSettings),
-                  });
-                  await loadAllAdminData(token);
-                  onSettingsUpdated();
-                  showToast('ok', 'Tournament settings saved and published.');
+                  try {
+                    await apiFetch('/api/admin/settings', {
+                      method: 'PATCH',
+                      token,
+                      body: JSON.stringify(adminSettings),
+                    });
+                    await loadAllAdminData(token);
+                    onSettingsUpdated();
+                    showToast('ok', 'Tournament settings saved permanently.');
+                  } catch (err: any) {
+                    showToast('err', err.message || 'Unable to save tournament settings');
+                  }
                 }}
                 className="bg-esports-card rounded-2xl p-6 space-y-5 text-xs"
               >
@@ -1641,7 +2395,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </label>
 
                   <label className="space-y-1">
-                    <span className="text-[#9CA3AF]">Entry Fee per 4-Player Team (₹)</span>
+                    <span className="text-[#9CA3AF]">Default Entry Fee per Team (₹)</span>
                     <input
                       type="number"
                       min={0}
@@ -1666,6 +2420,30 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </label>
 
                   <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Registration Opening Date &amp; Time</span>
+                    <input
+                      type="datetime-local"
+                      value={toDatetimeLocalValue(adminSettings.registrationStart)}
+                      onChange={(e) =>
+                        setAdminSettings((s: any) => ({ ...s, registrationStart: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Registration Closing Date &amp; Time</span>
+                    <input
+                      type="datetime-local"
+                      value={toDatetimeLocalValue(adminSettings.registrationEnd)}
+                      onChange={(e) =>
+                        setAdminSettings((s: any) => ({ ...s, registrationEnd: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
                     <span className="text-[#9CA3AF]">Venue</span>
                     <input
                       type="text"
@@ -1676,7 +2454,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </label>
 
                   <label className="space-y-1">
-                    <span className="text-[#9CA3AF]">Capacity (Teams per Game)</span>
+                    <span className="text-[#9CA3AF]">Payment Deadline Label</span>
+                    <input
+                      type="text"
+                      value={adminSettings.paymentDeadline || ''}
+                      onChange={(e) =>
+                        setAdminSettings((s: any) => ({ ...s, paymentDeadline: e.target.value }))
+                      }
+                      placeholder="e.g. 16 Dec 2026, 11:59 PM"
+                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="text-[#9CA3AF]">Default Capacity (Teams per Game)</span>
                     <input
                       type="number"
                       min={4}
@@ -1819,6 +2610,115 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </button>
               </form>
 
+              {/* Payment QR Code Manager */}
+              <div className="bg-esports-card rounded-2xl p-6 space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-xl font-bold text-white inline-flex items-center gap-2">
+                      <QrCode className="w-5 h-5 text-[#A78BFA]" />
+                      <span>Payment Receiving QR Code</span>
+                    </h2>
+                    <p className="text-[#9CA3AF] mt-0.5">
+                      Upload your UPI QR image (PNG, JPEG, or WebP up to 2 MB). All new registrations immediately show this QR until you change or reset it.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded font-semibold ${
+                      adminSettings.hasCustomQr
+                        ? 'bg-[#22C55E]/15 text-[#22C55E]'
+                        : 'bg-[#8B5CF6]/15 text-[#A78BFA]'
+                    }`}
+                  >
+                    {adminSettings.hasCustomQr ? 'Custom QR Active' : 'Built-in Demo QR Active'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-4 rounded-xl bg-[#111827] border border-white/10">
+                  {adminSettings.hasCustomQr && adminSettings.qrImageUrl && !qrPreviewErr ? (
+                    <img
+                      src={buildApiUrl(adminSettings.qrImageUrl)}
+                      alt="Active Custom Payment QR"
+                      onError={() => setQrPreviewErr(true)}
+                      className="w-32 h-32 rounded-xl bg-white p-1.5 object-contain shrink-0 border border-white/20"
+                    />
+                  ) : (
+                    <div className="w-32 h-32 rounded-xl bg-[#080B14] border border-dashed border-white/20 flex flex-col items-center justify-center text-center p-2 shrink-0 text-[#9CA3AF]">
+                      <QrCode className="w-8 h-8 text-[#A78BFA] mb-1" />
+                      <span>Demo QR Shown Publicly</span>
+                    </div>
+                  )}
+
+                  <div className="flex-1 space-y-3 w-full">
+                    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#080B14] border border-white/10">
+                      <Upload className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => setQrFile(e.target.files?.[0] || null)}
+                        className="text-xs text-[#9CA3AF] file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-[#8B5CF6]/20 file:text-white w-full"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={!qrFile || qrBusy}
+                        onClick={async () => {
+                          if (!qrFile) return;
+                          setQrBusy(true);
+                          try {
+                            const fd = new FormData();
+                            fd.append('qrImage', qrFile);
+                            await apiFetch('/api/admin/settings/payment-qr', {
+                              method: 'POST',
+                              token,
+                              body: fd,
+                            });
+                            setQrFile(null);
+                            await loadAllAdminData(token);
+                            onSettingsUpdated();
+                            showToast('ok', 'Payment QR code updated permanently.');
+                          } catch (err: any) {
+                            showToast('err', err.message || 'Failed to upload QR code');
+                          } finally {
+                            setQrBusy(false);
+                          }
+                        }}
+                        className="btn-esports-primary px-4 py-2 rounded-lg font-semibold disabled:opacity-50"
+                      >
+                        {qrBusy ? 'Uploading...' : 'Upload & Save QR Code'}
+                      </button>
+
+                      {adminSettings.hasCustomQr && (
+                        <button
+                          type="button"
+                          disabled={qrBusy}
+                          onClick={async () => {
+                            setQrBusy(true);
+                            try {
+                              await apiFetch('/api/admin/settings/payment-qr', {
+                                method: 'DELETE',
+                                token,
+                              });
+                              await loadAllAdminData(token);
+                              onSettingsUpdated();
+                              showToast('ok', 'Reverted to built-in demo QR code.');
+                            } catch (err: any) {
+                              showToast('err', err.message || 'Failed to reset QR code');
+                            } finally {
+                              setQrBusy(false);
+                            }
+                          }}
+                          className="px-4 py-2 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444] font-semibold"
+                        >
+                          Reset to Demo QR
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Admin Password Security */}
               {adminUser.id > 0 && (
                 <form
@@ -1905,14 +2805,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiFetch(`/api/admin/support/${msg.id}`, {
-                              method: 'PATCH',
-                              token,
-                              body: JSON.stringify({
-                                status: msg.status === 'resolved' ? 'open' : 'resolved',
-                              }),
-                            });
-                            await loadAllAdminData(token);
+                            try {
+                              await apiFetch(`/api/admin/support/${msg.id}`, {
+                                method: 'PATCH',
+                                token,
+                                body: JSON.stringify({
+                                  status: msg.status === 'resolved' ? 'open' : 'resolved',
+                                }),
+                              });
+                              await loadAllAdminData(token);
+                            } catch (err: any) {
+                              showToast('err', err.message || 'Failed to update inquiry status');
+                            }
                           }}
                           className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 ${
                             msg.status === 'resolved'
@@ -1981,6 +2885,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               ))}
             </div>
+
+            {selectedTeamModal.customResponses &&
+              Object.keys(selectedTeamModal.customResponses).length > 0 && (
+                <div className="pt-2 border-t border-white/10 space-y-2 text-xs">
+                  <div className="font-semibold text-[#A78BFA]">Additional Game Form Responses</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {Object.entries(selectedTeamModal.customResponses).map(([k, v]) => (
+                      <div key={k} className="p-2.5 rounded-lg bg-[#111827] border border-white/10">
+                        <span className="block text-[11px] text-[#9CA3AF]">{k}</span>
+                        <span className="font-medium text-white">{v || '—'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
           </div>
         </div>
       )}

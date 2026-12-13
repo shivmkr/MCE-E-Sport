@@ -1,22 +1,34 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Trophy } from 'lucide-react';
-import { GameKey, LeaderboardEntry } from '../types';
+import { GameKey, LeaderboardEntry, PublicSettings } from '../types';
 import { apiFetch } from '../utils/api';
 
 interface LeaderboardViewProps {
+  settings?: PublicSettings | null;
   initialGame?: GameKey;
 }
 
-export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ initialGame = 'freefire' }) => {
+export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ settings, initialGame = 'freefire' }) => {
+  const gamesList =
+    settings?.games && settings.games.length > 0
+      ? settings.games
+      : [
+          { slug: 'freefire', name: 'Free Fire' },
+          { slug: 'bgmi', name: 'BGMI' },
+        ];
   const [activeGame, setActiveGame] = useState<GameKey>(initialGame);
   const [rows, setRows] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const resolveGameName = (slug: string) =>
+    gamesList.find((g) => g.slug === slug)?.name ||
+    (slug === 'freefire' ? 'Free Fire' : slug === 'bgmi' ? 'BGMI' : slug.toUpperCase());
 
   const loadLeaderboard = async (g: GameKey) => {
     setLoading(true);
     try {
       const res = await apiFetch<{ game: GameKey; leaderboard: LeaderboardEntry[] }>(
-        `/api/leaderboard/${g}`
+        `/api/leaderboard/${encodeURIComponent(g)}`
       );
       setRows(res.leaderboard || []);
     } catch {
@@ -29,6 +41,12 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ initialGame = 
   useEffect(() => {
     setActiveGame(initialGame);
   }, [initialGame]);
+
+  useEffect(() => {
+    if (gamesList.length > 0 && !gamesList.some((g) => g.slug === activeGame)) {
+      setActiveGame(gamesList[0].slug);
+    }
+  }, [settings?.games]);
 
   useEffect(() => {
     loadLeaderboard(activeGame);
@@ -47,24 +65,24 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ initialGame = 
             Official Tournament Leaderboard
           </h1>
           <p className="text-sm text-[#9CA3AF] mt-1">
-            Independent standings for Free Fire and BGMI calculated from verified match results.
+            Independent standings for every game calculated from verified match results.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#111827] border border-white/10">
-            {(['freefire', 'bgmi'] as const).map((g) => (
+        <div className="flex items-center gap-2 max-w-full shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#111827] border border-white/10 overflow-x-auto no-scrollbar max-w-full">
+            {gamesList.map((g) => (
               <button
-                key={g}
+                key={g.slug}
                 type="button"
-                onClick={() => setActiveGame(g)}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors min-h-[40px] ${
-                  activeGame === g
+                onClick={() => setActiveGame(g.slug)}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
+                  activeGame === g.slug
                     ? 'btn-esports-primary text-white'
                     : 'btn-glass text-[#9CA3AF] hover:text-white'
                 }`}
               >
-                {g === 'freefire' ? 'Free Fire' : 'BGMI'}
+                {g.name}
               </button>
             ))}
           </div>
@@ -73,7 +91,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ initialGame = 
             type="button"
             onClick={() => loadLeaderboard(activeGame)}
             aria-label="Refresh leaderboard"
-            className="btn-glass p-2.5 rounded-xl text-[#9CA3AF] hover:text-white min-h-[42px] min-w-[42px] flex items-center justify-center"
+            className="btn-glass p-2.5 rounded-xl text-[#9CA3AF] hover:text-white min-h-[42px] min-w-[42px] flex items-center justify-center shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -90,7 +108,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ initialGame = 
         <div className="bg-esports-card rounded-2xl p-8 text-center space-y-2">
           <Trophy className="w-8 h-8 text-[#A78BFA] mx-auto" />
           <h2 className="font-display text-2xl font-bold text-white">
-            No Approved {activeGame === 'freefire' ? 'Free Fire' : 'BGMI'} Standings Yet
+            No Approved {resolveGameName(activeGame)} Standings Yet
           </h2>
           <p className="text-sm text-[#9CA3AF]">
             Approved squads and verified match results will appear here live as the tournament runs.

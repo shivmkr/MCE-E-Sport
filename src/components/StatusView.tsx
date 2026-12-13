@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, Search } from 'lucide-react';
-import { AppPage, StatusLookupResult } from '../types';
+import { AppPage, PublicSettings, StatusLookupResult } from '../types';
 import {
   apiFetch,
   formatPaymentStatusLabel,
@@ -8,16 +8,26 @@ import {
 } from '../utils/api';
 
 interface StatusViewProps {
+  settings?: PublicSettings | null;
   initialRegId?: string;
   onNavigate: (page: AppPage, options?: { regId?: string }) => void;
 }
 
-export const StatusView: React.FC<StatusViewProps> = ({ initialRegId = '', onNavigate }) => {
+export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId = '', onNavigate }) => {
   const [registrationId, setRegistrationId] = useState(initialRegId);
   const [captainPhone, setCaptainPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<StatusLookupResult | null>(null);
+
+  const resolveGameName = (slug: string, explicit?: string) => {
+    if (explicit) return explicit;
+    const found = settings?.games?.find((g) => g.slug === slug);
+    if (found) return found.name;
+    if (slug === 'freefire') return 'Free Fire';
+    if (slug === 'bgmi') return 'BGMI';
+    return slug.toUpperCase();
+  };
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,7 +116,7 @@ export const StatusView: React.FC<StatusViewProps> = ({ initialRegId = '', onNav
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
             <div>
               <div className="font-mono text-xs text-[#A78BFA]">
-                {result.registrationId} · {result.game === 'freefire' ? 'Free Fire' : 'BGMI'}
+                {result.registrationId} · {resolveGameName(result.game, result.gameName)}
               </div>
               <h2 className="font-display text-2xl font-bold text-white mt-0.5">
                 {result.teamName}
@@ -159,6 +169,22 @@ export const StatusView: React.FC<StatusViewProps> = ({ initialRegId = '', onNav
           {result.paymentSummary?.note && (
             <div className="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444]">
               Admin Payment Note: {result.paymentSummary.note}
+            </div>
+          )}
+
+          {result.customResponses && Object.keys(result.customResponses).length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9CA3AF]">
+                Submitted Game Details
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {Object.entries(result.customResponses).map(([label, val]) => (
+                  <div key={label} className="p-3 rounded-xl bg-[#111827] border border-white/10">
+                    <span className="block text-[#9CA3AF]">{label}</span>
+                    <span className="font-semibold text-white mt-0.5 block">{val}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

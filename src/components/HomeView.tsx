@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Calendar, Clock, Mail, MapPin, Phone, ShieldCheck, Trophy, Users, AlertCircle } from 'lucide-react';
-import { AppPage, GameKey, PublicSettings } from '../types';
+import { ArrowRight, Calendar, Clock, Gamepad2, Mail, MapPin, Phone, ShieldCheck, Trophy, Users } from 'lucide-react';
+import { AppPage, GameConfig, GameKey, PublicSettings } from '../types';
 import { formatINR } from '../utils/api';
 
 interface HomeViewProps {
@@ -44,31 +44,72 @@ function useCountdown(targetIso: string | undefined) {
 
 export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
   const [heroError, setHeroError] = useState(false);
-  const [ffError, setFfError] = useState(false);
-  const [bgmiError, setBgmiError] = useState(false);
+  const [cardImgErrors, setCardImgErrors] = useState<Record<string, boolean>>({});
 
   const isOpen = settings?.registrationStatus === 'open';
-  const entryFee = settings?.entryFee ?? 99;
-  const maxTeams = settings?.maxTeamsPerGame ?? 48;
-  const ffCount = settings?.counts.freefire.registered ?? 0;
-  const bgmiCount = settings?.counts.bgmi.registered ?? 0;
+  const defaultFee = settings?.entryFee ?? 99;
+  const defaultMaxTeams = settings?.maxTeamsPerGame ?? 48;
   const countdown = useCountdown(settings?.registrationEnd);
 
-  const ffWinner = settings?.winners.find((w) => w.game === 'freefire' && w.position === 'winner');
-  const ffRunner = settings?.winners.find((w) => w.game === 'freefire' && w.position === 'runner_up');
-  const bgmiWinner = settings?.winners.find((w) => w.game === 'bgmi' && w.position === 'winner');
-  const bgmiRunner = settings?.winners.find((w) => w.game === 'bgmi' && w.position === 'runner_up');
-  const hasAnyWinner = Boolean(ffWinner?.teamName || ffRunner?.teamName || bgmiWinner?.teamName || bgmiRunner?.teamName);
+  const fallbackGames: GameConfig[] = [
+    {
+      slug: 'freefire',
+      name: 'Free Fire',
+      shortCode: 'FF',
+      subtitle: 'Battle Royale Squad',
+      teamSize: 4,
+      entryFee: defaultFee,
+      maxTeams: defaultMaxTeams,
+      uidLabel: 'Free Fire UID',
+      uidPattern: '^\\d{8,12}$',
+      uidHint: '8–12 digits',
+      requireRollNo: true,
+      customFields: [],
+      isActive: true,
+      sortOrder: 1,
+    },
+    {
+      slug: 'bgmi',
+      name: 'BGMI',
+      shortCode: 'BG',
+      subtitle: 'Battlegrounds Mobile India',
+      teamSize: 4,
+      entryFee: defaultFee,
+      maxTeams: defaultMaxTeams,
+      uidLabel: 'BGMI Character ID',
+      uidPattern: '^\\d{9,12}$',
+      uidHint: '9–12 digits',
+      requireRollNo: true,
+      customFields: [],
+      isActive: true,
+      sortOrder: 2,
+    },
+  ];
+
+  const gamesList = settings?.games && settings.games.length > 0 ? settings.games : fallbackGames;
+  const gameNamesSummary = gamesList.map((g) => g.name).join(' · ');
+  const uniqueSizes: number[] = Array.from(new Set<number>(gamesList.map((g) => Number(g.teamSize) || 4)));
+  const squadSummary =
+    uniqueSizes.length === 1
+      ? `${uniqueSizes[0]} ${uniqueSizes[0] === 1 ? 'Player' : 'Players'} per Entry`
+      : 'Custom Squad Sizes';
+  const uniqueFees: number[] = Array.from(new Set<number>(gamesList.map((g) => Number(g.entryFee) || 0)));
+  const feeSummary =
+    uniqueFees.length === 1
+      ? `₹${uniqueFees[0]} / Team`
+      : `From ₹${Math.min(...uniqueFees)} / Team`;
+
+  const hasAnyWinner = Boolean(settings?.winners?.some((w) => Boolean(w.teamName)));
 
   const processSteps = [
-    { num: '01', title: 'Select your game', desc: 'Choose either Free Fire or BGMI. Each game runs its own separate bracket and leaderboard.' },
-    { num: '02', title: 'Register your 4-player team', desc: 'Submit team info, captain mobile number, and all four player UIDs.' },
-    { num: '03', title: 'Scan & pay via QR', desc: `Scan the demo UPI QR code to pay ₹${entryFee} per squad (not per player) and enter your UTR reference.` },
+    { num: '01', title: 'Select your game', desc: `Choose from ${gamesList.map((g) => g.name).join(', ')}. Each game runs its own separate bracket and leaderboard.` },
+    { num: '02', title: 'Register your squad', desc: 'Submit team info, captain mobile number, Roll Numbers, and all player game IDs.' },
+    { num: '03', title: 'Scan & pay via QR', desc: `Scan the tournament UPI QR code to pay your squad entry fee (from ₹${Math.min(...uniqueFees)}, not per player) and enter your UTR.` },
     { num: '04', title: 'Wait for verification', desc: 'Organizing committee verifies your transaction against the official payment record.' },
     { num: '05', title: 'Receive team confirmation', desc: 'Check your Registration Status page once approved to view your assigned group.' },
     { num: '06', title: 'Participate in matches', desc: 'Follow the published schedule and join custom tournament rooms on time.' },
-    { num: '07', title: 'Check the leaderboard', desc: 'Track verified placement points and kill points across Free Fire or BGMI.' },
-    { num: '08', title: 'Win prizes', desc: '1st wins 40% of collection, 2nd wins 20%, and 3rd, 4th & 5th places receive their ₹99 fee back.' },
+    { num: '07', title: 'Check the leaderboard', desc: 'Track verified placement points and kill points across every tournament game.' },
+    { num: '08', title: 'Win prizes', desc: '1st wins 40% of collection, 2nd wins 20%, and 3rd, 4th & 5th places receive their entry fee back.' },
   ];
 
   return (
@@ -90,7 +131,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
       {/* SECTION B: HERO SECTION */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-10 animate-fade-up">
         <div className="relative rounded-2xl overflow-hidden border border-white/10 bg-[#111827] min-h-[460px] lg:min-h-[520px] flex items-center">
-          {/* Background Image with Contrast Scrim */}
           {!heroError ? (
             <img
               src={HERO_IMG}
@@ -107,11 +147,11 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
 
           <div className="relative z-10 w-full p-6 sm:p-10 lg:p-14 max-w-4xl space-y-6">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm font-medium text-[#A78BFA]">
-              <span>Free Fire &amp; BGMI</span>
+              <span>{gameNamesSummary}</span>
               <span aria-hidden="true">·</span>
-              <span>4 Players per Squad</span>
+              <span>{squadSummary}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono text-white">₹{entryFee} / Team</span>
+              <span className="font-mono text-white">{feeSummary}</span>
             </div>
 
             <h1
@@ -122,8 +162,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
             </h1>
 
             <p className="text-base sm:text-lg text-[#9CA3AF] max-w-xl leading-relaxed">
-              Compete. Dominate. Become the Champion. Official campus battleground for four-player
-              Free Fire and BGMI squads with separate standings and prizes for 1st place and runner-up.
+              Compete. Dominate. Become the Champion. Official campus battleground across{' '}
+              {gamesList.map((g) => g.name).join(', ')} with separate standings and prizes for 1st
+              place, runner-up, and 3rd–5th fee returns.
             </p>
 
             {/* Clean inline dynamic metadata */}
@@ -193,7 +234,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
         </div>
       </section>
 
-      {/* SECTION C: GAMES (TWO SEPARATE CARDS) */}
+      {/* SECTION C: DYNAMIC FEATURED GAMES */}
       <section id="games-section" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/10 pb-5">
           <div>
@@ -205,177 +246,123 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
             </p>
           </div>
           <p className="text-xs sm:text-sm text-[#9CA3AF]">
-            Entry fee is <span className="font-mono text-white font-semibold">₹{entryFee}</span> per team of 4 players
+            Squad entry fee ({feeSummary})
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
-          {/* Card 1: FREE FIRE */}
-          <article className="bg-esports-card bg-esports-card-hover rounded-2xl overflow-hidden flex flex-col justify-between hover:-translate-y-0.5">
-            <div>
-              <div className="relative aspect-16/10 bg-[#111827] overflow-hidden">
-                {!ffError ? (
-                  <img
-                    src={FF_IMG}
-                    alt="Free Fire Squad Championship"
-                    referrerPolicy="no-referrer"
-                    onError={() => setFfError(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#2E1065] via-[#161E30] to-[#080B14] flex items-center justify-center">
-                    <span className="font-display text-3xl font-bold text-white/80">FREE FIRE</span>
-                  </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#161E30] via-[#161E30]/20 to-transparent" />
-              </div>
+          {gamesList.map((g, idx) => {
+            const count = settings?.counts?.[g.slug]?.registered ?? 0;
+            const maxTeams = g.maxTeams || defaultMaxTeams;
+            const pct = Math.min(100, Math.round((count / Math.max(1, maxTeams)) * 100));
+            const staticArt = g.slug === 'freefire' ? FF_IMG : g.slug === 'bgmi' ? BGMI_IMG : null;
+            const showImage = Boolean(staticArt && !cardImgErrors[g.slug]);
 
-              <div className="p-6 sm:p-8 space-y-5">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs text-[#A78BFA]">
-                    <span>Battle Royale · ID Prefix FF</span>
-                    <span className={`font-semibold ${isOpen ? 'text-[#22C55E]' : 'text-[#EF4444]'}`}>
-                      {isOpen ? 'Registration Open' : 'Registration Closed'}
-                    </span>
-                  </div>
-                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                    Free Fire Squad Championship
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-3 gap-4 py-4 border-y border-white/10 text-sm">
-                  <div>
-                    <span className="block text-xs text-[#9CA3AF]">Format</span>
-                    <span className="font-semibold text-white">4-Player Squad</span>
-                  </div>
-                  <div>
-                    <span className="block text-xs text-[#9CA3AF]">Team Entry Fee</span>
-                    <span className="font-mono font-semibold text-white">₹{entryFee} / Team</span>
-                  </div>
-                  <div>
-                    <span className="block text-xs text-[#9CA3AF]">Slots Filled</span>
-                    <span className="font-mono font-semibold text-white">
-                      {ffCount} / {maxTeams}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Registration capacity bar */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-[#9CA3AF]">
-                    <span>Registration Capacity</span>
-                    <span className="font-mono">{Math.min(100, Math.round((ffCount / maxTeams) * 100))}%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-[#080B14] overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#8B5CF6] to-[#3B82F6]"
-                      style={{ width: `${Math.min(100, (ffCount / maxTeams) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-6 sm:px-8 pb-6 sm:pb-8 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigate('register', { game: 'freefire' })}
-                className="btn-esports-primary flex-1 px-5 py-3 rounded-lg text-sm font-semibold min-h-[44px]"
+            return (
+              <article
+                key={g.slug}
+                className="bg-esports-card bg-esports-card-hover rounded-2xl overflow-hidden flex flex-col justify-between hover:-translate-y-0.5"
               >
-                Register for Free Fire
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('leaderboard', { game: 'freefire' })}
-                className="btn-glass px-4 py-3 rounded-lg text-sm font-medium text-white min-h-[44px]"
-              >
-                Leaderboard
-              </button>
-            </div>
-          </article>
-
-          {/* Card 2: BGMI */}
-          <article className="bg-esports-card bg-esports-card-hover rounded-2xl overflow-hidden flex flex-col justify-between hover:-translate-y-0.5">
-            <div>
-              <div className="relative aspect-16/10 bg-[#111827] overflow-hidden">
-                {!bgmiError ? (
-                  <img
-                    src={BGMI_IMG}
-                    alt="BGMI Squad Championship"
-                    referrerPolicy="no-referrer"
-                    onError={() => setBgmiError(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#1E3A8A] via-[#161E30] to-[#080B14] flex items-center justify-center">
-                    <span className="font-display text-3xl font-bold text-white/80">BGMI</span>
+                <div>
+                  <div className="relative aspect-16/10 bg-[#111827] overflow-hidden">
+                    {showImage && staticArt ? (
+                      <img
+                        src={staticArt}
+                        alt={`${g.name} Championship`}
+                        referrerPolicy="no-referrer"
+                        onError={() => setCardImgErrors((prev) => ({ ...prev, [g.slug]: true }))}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div
+                        className={`w-full h-full flex flex-col items-center justify-center gap-3 p-6 ${
+                          idx % 2 === 0
+                            ? 'bg-gradient-to-br from-[#2E1065] via-[#161E30] to-[#080B14]'
+                            : 'bg-gradient-to-br from-[#1E3A8A] via-[#161E30] to-[#080B14]'
+                        }`}
+                      >
+                        <Gamepad2 className="w-12 h-12 text-[#A78BFA]/80" />
+                        <span className="font-display text-3xl sm:text-4xl font-bold text-white/90 uppercase tracking-wide text-center">
+                          {g.name}
+                        </span>
+                        <span className="font-mono text-xs text-[#A78BFA] uppercase">
+                          Division Code · {g.shortCode}
+                        </span>
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#161E30] via-[#161E30]/20 to-transparent" />
                   </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#161E30] via-[#161E30]/20 to-transparent" />
-              </div>
 
-              <div className="p-6 sm:p-8 space-y-5">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs text-[#3B82F6]">
-                    <span>Battlegrounds Mobile India · ID Prefix BG</span>
-                    <span className={`font-semibold ${isOpen ? 'text-[#22C55E]' : 'text-[#EF4444]'}`}>
-                      {isOpen ? 'Registration Open' : 'Registration Closed'}
-                    </span>
+                  <div className="p-6 sm:p-8 space-y-5">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[#A78BFA]">
+                        <span>
+                          {g.subtitle || 'Official Division'} · ID Prefix {g.shortCode}
+                        </span>
+                        <span className={`font-semibold ${isOpen ? 'text-[#22C55E]' : 'text-[#EF4444]'}`}>
+                          {isOpen ? 'Registration Open' : 'Registration Closed'}
+                        </span>
+                      </div>
+                      <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                        {g.name} Championship
+                      </h3>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-4 py-4 border-y border-white/10 text-sm">
+                      <div>
+                        <span className="block text-xs text-[#9CA3AF]">Format</span>
+                        <span className="font-semibold text-white">
+                          {g.teamSize}-Player {g.teamSize === 1 ? 'Solo' : 'Squad'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-xs text-[#9CA3AF]">Team Entry Fee</span>
+                        <span className="font-mono font-semibold text-white">₹{g.entryFee} / Team</span>
+                      </div>
+                      <div>
+                        <span className="block text-xs text-[#9CA3AF]">Slots Filled</span>
+                        <span className="font-mono font-semibold text-white">
+                          {count} / {maxTeams}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-xs text-[#9CA3AF]">
+                        <span>Registration Capacity</span>
+                        <span className="font-mono">{pct}%</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#080B14] overflow-hidden">
+                        <div
+                          className={`h-full bg-gradient-to-r ${
+                            idx % 2 === 0 ? 'from-[#8B5CF6] to-[#3B82F6]' : 'from-[#3B82F6] to-[#8B5CF6]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
-                    BGMI Squad Championship
-                  </h3>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4 py-4 border-y border-white/10 text-sm">
-                  <div>
-                    <span className="block text-xs text-[#9CA3AF]">Format</span>
-                    <span className="font-semibold text-white">4-Player Squad</span>
-                  </div>
-                  <div>
-                    <span className="block text-xs text-[#9CA3AF]">Team Entry Fee</span>
-                    <span className="font-mono font-semibold text-white">₹{entryFee} / Team</span>
-                  </div>
-                  <div>
-                    <span className="block text-xs text-[#9CA3AF]">Slots Filled</span>
-                    <span className="font-mono font-semibold text-white">
-                      {bgmiCount} / {maxTeams}
-                    </span>
-                  </div>
+                <div className="px-6 sm:px-8 pb-6 sm:pb-8 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('register', { game: g.slug })}
+                    className="btn-esports-primary flex-1 px-5 py-3 rounded-lg text-sm font-semibold min-h-[44px]"
+                  >
+                    Register for {g.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('leaderboard', { game: g.slug })}
+                    className="btn-glass px-4 py-3 rounded-lg text-sm font-medium text-white min-h-[44px]"
+                  >
+                    Leaderboard
+                  </button>
                 </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-[#9CA3AF]">
-                    <span>Registration Capacity</span>
-                    <span className="font-mono">{Math.min(100, Math.round((bgmiCount / maxTeams) * 100))}%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-[#080B14] overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#3B82F6] to-[#8B5CF6]"
-                      style={{ width: `${Math.min(100, (bgmiCount / maxTeams) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-6 sm:px-8 pb-6 sm:pb-8 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigate('register', { game: 'bgmi' })}
-                className="btn-esports-primary flex-1 px-5 py-3 rounded-lg text-sm font-semibold min-h-[44px]"
-              >
-                Register for BGMI
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('leaderboard', { game: 'bgmi' })}
-                className="btn-glass px-4 py-3 rounded-lg text-sm font-medium text-white min-h-[44px]"
-              >
-                Leaderboard
-              </button>
-            </div>
-          </article>
+              </article>
+            );
+          })}
         </div>
       </section>
 
@@ -387,7 +374,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
               Official Prize Pool
             </h2>
             <p className="text-sm sm:text-base text-[#9CA3AF] mt-1">
-              In both Free Fire and BGMI: 1st Place wins 40% of cash collection, 2nd Place wins 20%, and 3rd, 4th &amp; 5th receive their ₹{entryFee} registration fee back.
+              For every game division: 1st Place wins 40% of cash collection, 2nd Place wins 20%, and 3rd, 4th &amp; 5th receive their entry fee back.
             </p>
           </div>
           <p className="text-xs text-[#9CA3AF]">
@@ -396,21 +383,21 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {(['freefire', 'bgmi'] as const).map((g) => {
-            const p = settings?.prizes[g];
-            const verifiedCount = settings?.counts[g].verified ?? 0;
+          {gamesList.map((g) => {
+            const p = settings?.prizes?.[g.slug];
+            const verifiedCount = settings?.counts?.[g.slug]?.verified ?? 0;
             const firstPct = p?.firstPlacePercent ?? 40;
             const runnerPct = p?.runnerUpPercent ?? 20;
-            const refundAmt = p?.refundAmount ?? entryFee;
+            const refundAmt = p?.refundAmount ?? g.entryFee;
             return (
-              <div key={g} className="bg-esports-card bg-esports-card-hover rounded-2xl p-6 sm:p-8 space-y-6">
+              <div key={g.slug} className="bg-esports-card bg-esports-card-hover rounded-2xl p-6 sm:p-8 space-y-6">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <span className="text-xs font-medium text-[#A78BFA]">
-                      {g === 'freefire' ? 'Free Fire Division' : 'BGMI Division'}
+                      {g.name} Division
                     </span>
                     <h3 className="font-display text-2xl font-bold text-white">
-                      {g === 'freefire' ? 'Free Fire Prizes' : 'BGMI Prizes'}
+                      {g.name} Prizes
                     </h3>
                   </div>
                   <Trophy className="w-6 h-6 text-[#A78BFA] shrink-0" />
@@ -478,30 +465,31 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
               Official Winners &amp; Runners-Up
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {[
-                { label: 'Free Fire', w: ffWinner, r: ffRunner },
-                { label: 'BGMI', w: bgmiWinner, r: bgmiRunner },
-              ].map((div) => (
-                <div key={div.label} className="space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
-                    {div.label}
-                  </div>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex items-center justify-between py-2 border-b border-white/10">
-                      <span className="text-[#9CA3AF]">1st Place</span>
-                      <span className="font-semibold text-white">
-                        {div.w?.teamName ? `${div.w.teamName} (${div.w.registrationId})` : 'To Be Decided'}
-                      </span>
+              {gamesList.map((g) => {
+                const w = settings?.winners?.find((x) => x.game === g.slug && x.position === 'winner');
+                const r = settings?.winners?.find((x) => x.game === g.slug && x.position === 'runner_up');
+                return (
+                  <div key={g.slug} className="space-y-3">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
+                      {g.name}
                     </div>
-                    <div className="flex items-center justify-between py-2">
-                      <span className="text-[#9CA3AF]">Runner-up</span>
-                      <span className="font-semibold text-white">
-                        {div.r?.teamName ? `${div.r.teamName} (${div.r.registrationId})` : 'To Be Decided'}
-                      </span>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex items-center justify-between py-2 border-b border-white/10">
+                        <span className="text-[#9CA3AF]">1st Place</span>
+                        <span className="font-semibold text-white">
+                          {w?.teamName ? `${w.teamName} (${w.registrationId})` : 'To Be Decided'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between py-2">
+                        <span className="text-[#9CA3AF]">Runner-up</span>
+                        <span className="font-semibold text-white">
+                          {r?.teamName ? `${r.teamName} (${r.registrationId})` : 'To Be Decided'}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -523,10 +511,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-white font-semibold text-sm">
                 <Users className="w-4 h-4 text-[#8B5CF6]" />
-                <span>Four-Player Squads</span>
+                <span>Verified College Rosters</span>
               </div>
               <p className="text-xs text-[#9CA3AF]">
-                Every registered team fields exactly four eligible college players including the captain.
+                Every registered squad fields eligible college players with valid Roll Numbers and game UIDs.
               </p>
             </div>
             <div className="space-y-1">
@@ -535,7 +523,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ settings, onNavigate }) => {
                 <span>Competitive Matches</span>
               </div>
               <p className="text-xs text-[#9CA3AF]">
-                Group-stage and final lobbies conducted separately for Free Fire and BGMI.
+                Group-stage and final lobbies conducted separately for each active tournament game.
               </p>
             </div>
             <div className="space-y-1">

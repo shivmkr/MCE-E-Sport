@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AlertCircle, CheckCircle2, CreditCard, Lock, Upload, Users } from 'lucide-react';
-import { AppPage, GameKey, PublicSettings, RegistrationReceipt } from '../types';
-import { apiFetch } from '../utils/api';
+import { AppPage, GameConfig, GameKey, PublicSettings, RegistrationReceipt } from '../types';
+import { apiFetch, buildApiUrl } from '../utils/api';
 
 interface RegistrationViewProps {
   settings: PublicSettings | null;
@@ -17,12 +17,12 @@ interface PlayerForm {
   gameUid: string;
 }
 
-const DemoPaymentQrSvg: React.FC = () => (
+const DemoPaymentQrSvg: React.FC<{ entryFee?: number }> = ({ entryFee = 99 }) => (
   <svg
     viewBox="0 0 180 180"
     className="w-40 h-40 rounded-xl bg-white p-2.5 shrink-0 border border-white/20"
     role="img"
-    aria-label="Demo UPI Payment QR Code for ₹99 Squad Fee"
+    aria-label={`Demo UPI Payment QR Code for ₹${entryFee} Squad Fee`}
   >
     <rect width="180" height="180" fill="#FFFFFF" />
     {/* Top-Left Finder */}
@@ -76,7 +76,7 @@ const DemoPaymentQrSvg: React.FC = () => (
     {/* Center Fee Emblem */}
     <rect x="68" y="70" width="44" height="40" rx="8" fill="#8B5CF6" />
     <text x="90" y="89" textAnchor="middle" fill="#FFFFFF" fontSize="13" fontWeight="bold" fontFamily="monospace">
-      ₹99
+      ₹{entryFee}
     </text>
     <text x="90" y="102" textAnchor="middle" fill="#E9D5FF" fontSize="8" fontWeight="bold" fontFamily="sans-serif">
       DEMO QR
@@ -84,12 +84,59 @@ const DemoPaymentQrSvg: React.FC = () => (
   </svg>
 );
 
+const createEmptyPlayer = (): PlayerForm => ({
+  fullName: '',
+  rollNo: '',
+  inGameName: '',
+  gameUid: '',
+});
+
 export const RegistrationView: React.FC<RegistrationViewProps> = ({
   settings,
   initialGame = 'freefire',
   onSuccess,
   onNavigate,
 }) => {
+  const defaultFee = settings?.entryFee ?? 99;
+  const defaultMaxTeams = settings?.maxTeamsPerGame ?? 48;
+
+  const fallbackGames: GameConfig[] = [
+    {
+      slug: 'freefire',
+      name: 'Free Fire',
+      shortCode: 'FF',
+      subtitle: 'Battle Royale Squad',
+      teamSize: 4,
+      entryFee: defaultFee,
+      maxTeams: defaultMaxTeams,
+      uidLabel: 'Free Fire UID',
+      uidPattern: '^\\d{8,12}$',
+      uidHint: '8–12 digit FF UID',
+      requireRollNo: true,
+      customFields: [],
+      isActive: true,
+      sortOrder: 1,
+    },
+    {
+      slug: 'bgmi',
+      name: 'BGMI',
+      shortCode: 'BG',
+      subtitle: 'Battlegrounds Mobile India',
+      teamSize: 4,
+      entryFee: defaultFee,
+      maxTeams: defaultMaxTeams,
+      uidLabel: 'BGMI Character ID',
+      uidPattern: '^\\d{9,12}$',
+      uidHint: '9–12 digit BGMI ID',
+      requireRollNo: true,
+      customFields: [],
+      isActive: true,
+      sortOrder: 2,
+    },
+  ];
+
+  const activeGames = settings?.games && settings.games.length > 0 ? settings.games : fallbackGames;
+
   const [game, setGame] = useState<GameKey>(initialGame);
   const [teamName, setTeamName] = useState('');
   const [captainName, setCaptainName] = useState('');
@@ -98,16 +145,19 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
   const [college, setCollege] = useState('MCE Motihari');
   const [department, setDepartment] = useState('');
   const [semester, setSemester] = useState('');
+  const [customResponses, setCustomResponses] = useState<Record<string, string>>({});
   const [transactionId, setTransactionId] = useState('');
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
+  const [qrLoadError, setQrLoadError] = useState(false);
 
-  const [players, setPlayers] = useState<[PlayerForm, PlayerForm, PlayerForm, PlayerForm]>([
-    { fullName: '', rollNo: '', inGameName: '', gameUid: '' },
-    { fullName: '', rollNo: '', inGameName: '', gameUid: '' },
-    { fullName: '', rollNo: '', inGameName: '', gameUid: '' },
-    { fullName: '', rollNo: '', inGameName: '', gameUid: '' },
-  ]);
+  const selectedGame = activeGames.find((g) => g.slug === game) || activeGames[0];
+  const squadSize = Math.max(1, Math.min(10, selectedGame.teamSize || 4));
+  const entryFee = selectedGame.entryFee ?? defaultFee;
+
+  const [players, setPlayers] = useState<PlayerForm[]>(() =>
+    Array.from({ length: squadSize }, createEmptyPlayer)
+  );
 
   const [agreements, setAgreements] = useState({
     rules: false,
@@ -119,23 +169,54 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const activeGameSlugsKey = activeGames.map((g) => g.slug).join(',');
+
   useEffect(() => {
-    setGame(initialGame);
+    if (initialGame && activeGames.some((g) => g.slug === initialGame)) {
+      setGame(initialGame);
+    }
   }, [initialGame]);
 
-  // Keep Player 1 full name synced with Captain Name by default if Player 1 hasn't diverged
+  useEffect(() => {
+    if (!activeGames.some((g) => g.slug === game) && activeGames[0]) {
+      setGame(activeGames[0].slug);
+    }
+  }, [activeGameSlugsKey, game]);
+
+  useEffect(() => {
+    setPlayers((prev) => {
+      if (prev.length === squadSize) return prev;
+      const next = Array.from({ length: squadSize }, (_, idx) => prev[idx] || createEmptyPlayer());
+      if (captainName && !next[0].fullName) {
+        next[0] = { ...next[0], fullName: captainName };
+      }
+      return next;
+    });
+  }, [squadSize, captainName]);
+
+  useEffect(() => {
+    setCustomResponses({});
+    setError('');
+  }, [selectedGame.slug]);
+
+  useEffect(() => {
+    setQrLoadError(false);
+  }, [settings?.paymentInfo?.qrImageUrl]);
+
   const handleCaptainNameChange = (val: string) => {
     setCaptainName(val);
     setPlayers((prev) => {
-      const next = [...prev] as [PlayerForm, PlayerForm, PlayerForm, PlayerForm];
-      next[0] = { ...next[0], fullName: val };
+      const next = [...prev];
+      if (next[0]) {
+        next[0] = { ...next[0], fullName: val };
+      }
       return next;
     });
   };
 
-  const updatePlayer = (index: 0 | 1 | 2 | 3, field: keyof PlayerForm, val: string) => {
+  const updatePlayer = (index: number, field: keyof PlayerForm, val: string) => {
     setPlayers((prev) => {
-      const next = [...prev] as [PlayerForm, PlayerForm, PlayerForm, PlayerForm];
+      const next = [...prev];
       next[index] = { ...next[index], [field]: val };
       if (index === 0 && field === 'fullName') {
         setCaptainName(val);
@@ -145,8 +226,10 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
   };
 
   const isOpen = settings?.registrationStatus === 'open';
-  const entryFee = settings?.entryFee ?? 99;
-  const prefixHint = game === 'freefire' ? 'FF001' : 'BG001';
+  const prefixHint = `${selectedGame.shortCode}001`;
+  const hasCustomQr = Boolean(
+    settings?.paymentInfo?.hasCustomQr && settings?.paymentInfo?.qrImageUrl && !qrLoadError
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,37 +252,55 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
       return;
     }
 
-    const uidPattern = game === 'freefire' ? /^\d{8,12}$/ : /^\d{9,12}$/;
-    for (let i = 0; i < 4; i++) {
-      const p = players[i];
-      if (p.fullName.trim().length < 2 || p.inGameName.trim().length < 2) {
+    let uidRegex: RegExp;
+    try {
+      uidRegex = new RegExp(selectedGame.uidPattern || '^[A-Za-z0-9_#-]{3,30}$');
+    } catch {
+      uidRegex = /^[A-Za-z0-9_#-]{3,30}$/;
+    }
+
+    const activePlayers = players.slice(0, squadSize);
+    for (let i = 0; i < squadSize; i++) {
+      const p = activePlayers[i];
+      if (!p || p.fullName.trim().length < 2 || p.inGameName.trim().length < 2) {
         setError(`Please enter full name and in-game name for Player ${i + 1}.`);
         return;
       }
-      if (p.rollNo.trim().length < 2) {
+      if (selectedGame.requireRollNo && p.rollNo.trim().length < 2) {
         setError(`Please enter the College Roll No. for Player ${i + 1}.`);
         return;
       }
-      if (!uidPattern.test(p.gameUid.trim())) {
+      if (!uidRegex.test(p.gameUid.trim())) {
         setError(
-          `Player ${i + 1} needs a valid ${
-            game === 'freefire' ? '8–12 digit Free Fire UID' : '9–12 digit BGMI Character ID'
+          `Player ${i + 1} needs a valid ${selectedGame.uidLabel}${
+            selectedGame.uidHint ? ` (${selectedGame.uidHint})` : ''
           }.`
         );
         return;
       }
     }
 
-    const rollNos = new Set(players.map((p) => p.rollNo.trim().toUpperCase()));
-    if (rollNos.size !== 4) {
-      setError('All four players must have distinct College Roll Numbers.');
-      return;
+    if (selectedGame.requireRollNo && squadSize > 1) {
+      const rollNos = new Set(activePlayers.map((p) => p.rollNo.trim().toUpperCase()));
+      if (rollNos.size !== squadSize) {
+        setError(`All ${squadSize} players must have distinct College Roll Numbers.`);
+        return;
+      }
     }
 
-    const uids = new Set(players.map((p) => p.gameUid.trim()));
-    if (uids.size !== 4) {
-      setError('All four players must have distinct in-game UIDs.');
-      return;
+    if (squadSize > 1) {
+      const uids = new Set(activePlayers.map((p) => p.gameUid.trim().toLowerCase()));
+      if (uids.size !== squadSize) {
+        setError(`All ${squadSize} players must have distinct ${selectedGame.uidLabel} values.`);
+        return;
+      }
+    }
+
+    for (const field of selectedGame.customFields || []) {
+      if (field.required && !String(customResponses[field.id] || '').trim()) {
+        setError(`Please fill in required field "${field.label}".`);
+        return;
+      }
     }
 
     const cleanTx = transactionId.trim().toUpperCase();
@@ -219,7 +320,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
 
     setSubmitting(true);
     try {
-      const cleanPlayers = players.map((p, idx) => ({
+      const cleanPlayers = activePlayers.map((p, idx) => ({
         fullName: p.fullName.trim(),
         rollNo: p.rollNo.trim(),
         inGameName: p.inGameName.trim(),
@@ -231,7 +332,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
 
       if (screenshotFile) {
         const formData = new FormData();
-        formData.append('game', game);
+        formData.append('game', selectedGame.slug);
         formData.append('teamName', teamName.trim());
         formData.append('captainName', captainName.trim());
         formData.append('captainEmail', cleanEmail);
@@ -240,6 +341,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
         formData.append('department', department.trim());
         formData.append('semester', semester.trim());
         formData.append('players', JSON.stringify(cleanPlayers));
+        formData.append('customResponses', JSON.stringify(customResponses));
         formData.append('agreements', JSON.stringify(agreements));
         formData.append('transactionId', cleanTx);
         formData.append('paymentDate', paymentDate);
@@ -258,7 +360,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
           {
             method: 'POST',
             body: JSON.stringify({
-              game,
+              game: selectedGame.slug,
               teamName: teamName.trim(),
               captainName: captainName.trim(),
               captainEmail: cleanEmail,
@@ -267,6 +369,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
               department: department.trim(),
               semester: semester.trim(),
               players: cleanPlayers,
+              customResponses,
               agreements,
               transactionId: cleanTx,
               paymentDate: cleanTx ? paymentDate : '',
@@ -286,13 +389,14 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="space-y-2 border-b border-white/10 pb-6">
         <div className="text-xs font-medium text-[#A78BFA]">
-          4 Players Required · ₹{entryFee} Total Team Entry Fee (Not Per Player)
+          {squadSize} {squadSize === 1 ? 'Player' : 'Players'} Required · ₹{entryFee} Total Entry Fee (Not Per Player)
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
           Squad Registration Form
         </h1>
         <p className="text-sm text-[#9CA3AF]">
-          Register your four-member college squad for Free Fire or BGMI. All participants must be from the college with valid Roll Numbers ({prefixHint}, etc.).
+          Register your squad for {selectedGame.name}. All participants must be from the college
+          {selectedGame.requireRollNo ? ` with valid Roll Numbers` : ''} (ID prefix {prefixHint}).
         </p>
       </div>
 
@@ -339,47 +443,39 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
               <h2 className="font-display text-2xl font-bold text-white">Select Game Division</h2>
             </div>
             <span className="font-mono text-xs text-[#9CA3AF]">
-              Prefix: {game === 'freefire' ? 'FF001' : 'BG001'}
+              Prefix: {prefixHint}
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[
-              {
-                key: 'freefire' as GameKey,
-                title: 'Free Fire',
-                meta: `Squad of 4 · Prefix FF · ${settings?.counts.freefire.registered ?? 0}/${settings?.maxTeamsPerGame ?? 48} teams`,
-              },
-              {
-                key: 'bgmi' as GameKey,
-                title: 'BGMI',
-                meta: `Squad of 4 · Prefix BG · ${settings?.counts.bgmi.registered ?? 0}/${settings?.maxTeamsPerGame ?? 48} teams`,
-              },
-            ].map((opt) => {
-              const selected = game === opt.key;
+            {activeGames.map((opt) => {
+              const selected = selectedGame.slug === opt.slug;
+              const regCount = settings?.counts?.[opt.slug]?.registered ?? 0;
               return (
                 <button
-                  key={opt.key}
+                  key={opt.slug}
                   type="button"
-                  onClick={() => setGame(opt.key)}
+                  onClick={() => setGame(opt.slug)}
                   className={`p-5 rounded-xl text-left border transition-colors min-h-[76px] ${
                     selected
                       ? 'bg-[#8B5CF6]/15 border-[#8B5CF6] text-white'
                       : 'bg-[#111827] border-white/10 text-[#9CA3AF] hover:text-white'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-display text-xl font-bold text-white">{opt.title}</span>
-                    {selected && <CheckCircle2 className="w-5 h-5 text-[#A78BFA]" />}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-xl font-bold text-white">{opt.name}</span>
+                    {selected && <CheckCircle2 className="w-5 h-5 text-[#A78BFA] shrink-0" />}
                   </div>
-                  <p className="text-xs mt-1 text-[#9CA3AF]">{opt.meta}</p>
+                  <p className="text-xs mt-1 text-[#9CA3AF]">
+                    {opt.teamSize === 1 ? 'Solo (1 Player)' : `Squad of ${opt.teamSize}`} · ₹{opt.entryFee} · Prefix {opt.shortCode} · {regCount}/{opt.maxTeams} teams
+                  </p>
                 </button>
               );
             })}
           </div>
         </section>
 
-        {/* Step 2: Team Information */}
+        {/* Step 2: Team Information & Game-Specific Custom Form Fields */}
         <section className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-5">
           <div>
             <span className="font-mono text-xs text-[#A78BFA]">Step 02</span>
@@ -478,25 +574,74 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
               />
             </label>
           </div>
+
+          {selectedGame.customFields && selectedGame.customFields.length > 0 && (
+            <div className="pt-4 border-t border-white/10 space-y-3">
+              <div className="text-xs font-semibold text-[#A78BFA] uppercase tracking-wider">
+                {selectedGame.name} Additional Registration Fields
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {selectedGame.customFields.map((field) => (
+                  <label key={field.id} className="block space-y-1.5">
+                    <span className="text-xs font-medium text-[#9CA3AF]">
+                      {field.label} {field.required ? '*' : '(Optional)'}
+                    </span>
+                    {field.type === 'select' ? (
+                      <select
+                        required={field.required}
+                        value={customResponses[field.id] || ''}
+                        onChange={(e) =>
+                          setCustomResponses((prev) => ({ ...prev, [field.id]: e.target.value }))
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                      >
+                        <option value="">Select {field.label}...</option>
+                        {(field.options || []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={field.type === 'number' ? 'number' : 'text'}
+                        required={field.required}
+                        maxLength={200}
+                        value={customResponses[field.id] || ''}
+                        onChange={(e) =>
+                          setCustomResponses((prev) => ({ ...prev, [field.id]: e.target.value }))
+                        }
+                        placeholder={field.placeholder || `Enter ${field.label}`}
+                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                      />
+                    )}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
-        {/* Step 3: Exactly 4 Player Details with Roll No. */}
+        {/* Step 3: Dynamic Player Roster */}
         <section className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="font-mono text-xs text-[#A78BFA]">Step 03</span>
               <h2 className="font-display text-2xl font-bold text-white">
-                Four-Player Squad Roster
+                {squadSize}-Player Squad Roster
               </h2>
             </div>
             <div className="flex items-center gap-1.5 text-xs text-[#9CA3AF]">
               <Users className="w-4 h-4 text-[#A78BFA]" />
-              <span>Captain is Player 1 · College Roll No. &amp; UID required</span>
+              <span>
+                Captain is Player 1 · {selectedGame.requireRollNo ? 'Roll No. & ' : ''}
+                {selectedGame.uidLabel} required
+              </span>
             </div>
           </div>
 
           <div className="space-y-5">
-            {([0, 1, 2, 3] as const).map((idx) => (
+            {players.slice(0, squadSize).map((player, idx) => (
               <div
                 key={idx}
                 className="p-4 sm:p-5 rounded-xl bg-[#111827] border border-white/10 hover-shift space-y-4"
@@ -506,7 +651,8 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                     Player {idx + 1} {idx === 0 ? '(Team Captain)' : ''}
                   </span>
                   <span className="font-mono text-[#9CA3AF]">
-                    {game === 'freefire' ? '8–12 digit FF UID' : '9–12 digit BGMI ID'}
+                    {selectedGame.uidLabel}
+                    {selectedGame.uidHint ? ` · ${selectedGame.uidHint}` : ''}
                   </span>
                 </div>
 
@@ -517,7 +663,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                       type="text"
                       required
                       maxLength={80}
-                      value={players[idx].fullName}
+                      value={player.fullName}
                       onChange={(e) => updatePlayer(idx, 'fullName', e.target.value)}
                       placeholder={`Player ${idx + 1} full name`}
                       className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
@@ -525,12 +671,14 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="text-xs text-[#9CA3AF]">College Roll No. *</span>
+                    <span className="text-xs text-[#9CA3AF]">
+                      College Roll No. {selectedGame.requireRollNo ? '*' : '(Optional)'}
+                    </span>
                     <input
                       type="text"
-                      required
+                      required={selectedGame.requireRollNo}
                       maxLength={30}
-                      value={players[idx].rollNo}
+                      value={player.rollNo}
                       onChange={(e) => updatePlayer(idx, 'rollNo', e.target.value)}
                       placeholder="e.g. 23CS041"
                       className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
@@ -543,7 +691,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                       type="text"
                       required
                       maxLength={40}
-                      value={players[idx].inGameName}
+                      value={player.inGameName}
                       onChange={(e) => updatePlayer(idx, 'inGameName', e.target.value)}
                       placeholder="Exact IGN"
                       className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
@@ -551,14 +699,14 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="text-xs text-[#9CA3AF]">Game UID *</span>
+                    <span className="text-xs text-[#9CA3AF]">{selectedGame.uidLabel} *</span>
                     <input
                       type="text"
                       required
-                      maxLength={15}
-                      value={players[idx].gameUid}
+                      maxLength={30}
+                      value={player.gameUid}
                       onChange={(e) => updatePlayer(idx, 'gameUid', e.target.value)}
-                      placeholder={game === 'freefire' ? 'e.g. 2145983012' : 'e.g. 5123498701'}
+                      placeholder={selectedGame.uidHint || 'Enter player ID'}
                       className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
                     />
                   </label>
@@ -568,13 +716,13 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
           </div>
         </section>
 
-        {/* Step 4: Demo QR Payment & Transaction Reference */}
+        {/* Step 4: Payment QR Code & Transaction Reference */}
         <section className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="font-mono text-xs text-[#A78BFA]">Step 04</span>
               <h2 className="font-display text-2xl font-bold text-white">
-                Pay ₹{entryFee} via Demo QR Code
+                Pay ₹{entryFee} via {hasCustomQr ? 'Official QR Code' : 'Demo QR Code'}
               </h2>
             </div>
             <div className="flex items-center gap-1.5 text-xs text-[#A78BFA]">
@@ -584,10 +732,21 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
           </div>
 
           <div className="rounded-xl bg-[#111827] border border-white/10 p-5 flex flex-col sm:flex-row items-center gap-6">
-            <DemoPaymentQrSvg />
+            {hasCustomQr && settings?.paymentInfo?.qrImageUrl ? (
+              <img
+                src={buildApiUrl(settings.paymentInfo.qrImageUrl)}
+                alt="Official Tournament Payment QR Code"
+                onError={() => setQrLoadError(true)}
+                className="w-40 h-40 rounded-xl bg-white p-1.5 object-contain shrink-0 border border-white/20"
+              />
+            ) : (
+              <DemoPaymentQrSvg entryFee={entryFee} />
+            )}
             <div className="space-y-2 text-xs text-[#9CA3AF] flex-1">
               <div className="text-sm font-semibold text-white">
-                Demo QR Code — Scan with any UPI App
+                {hasCustomQr
+                  ? 'Official Payment QR Code — Scan with any UPI App'
+                  : 'Demo QR Code — Scan with any UPI App'}
               </div>
               <div className="space-y-1">
                 <div>
@@ -603,15 +762,15 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                   </span>
                 </div>
                 <div>
-                  Squad Fee:{' '}
+                  Entry Fee:{' '}
                   <span className="font-mono font-semibold text-[#22C55E]">
-                    ₹{entryFee} per 4-player team
+                    ₹{entryFee} per {squadSize}-player {squadSize === 1 ? 'entry' : 'team'}
                   </span>
                 </div>
               </div>
               <p className="leading-relaxed pt-1">
                 {settings?.paymentInfo.instructions ||
-                  `Scan the demo QR above to pay ₹${entryFee} for your squad, then enter the 8–32 character UTR / Transaction ID below for organizer verification.`}
+                  `Scan the QR code above to pay ₹${entryFee} for your squad, then enter the 8–32 character UTR / Transaction ID below for organizer verification.`}
               </p>
             </div>
           </div>
@@ -672,7 +831,10 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
           <div className="space-y-3 text-sm text-[#9CA3AF]">
             {[
               { key: 'rules' as const, label: 'I agree to the official tournament rules and fair-play guidelines.' },
-              { key: 'eligibility' as const, label: 'I confirm that all four players are currently enrolled students of our college (MCE Motihari) with valid Roll Numbers and College IDs.' },
+              {
+                key: 'eligibility' as const,
+                label: `I confirm that all ${squadSize} participant${squadSize === 1 ? ' is a' : 's are'} currently enrolled student${squadSize === 1 ? '' : 's'} of our college with valid College IDs.`,
+              },
               { key: 'refundPolicy' as const, label: `I understand the ₹${entryFee} per-team entry fee, 40%/20%/3rd–5th fee-return prize rules, and refund policy.` },
               { key: 'accuracy' as const, label: 'I confirm that all submitted Roll Numbers, emails, phone numbers, and game UIDs are accurate.' },
             ].map((chk) => (

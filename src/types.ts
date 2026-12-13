@@ -1,4 +1,30 @@
-export type GameKey = 'freefire' | 'bgmi';
+export type GameKey = string;
+
+export interface CustomFormField {
+  id: string;
+  label: string;
+  type: 'text' | 'number' | 'select';
+  required: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface GameConfig {
+  slug: string;
+  name: string;
+  shortCode: string;
+  subtitle: string;
+  teamSize: number;
+  entryFee: number;
+  maxTeams: number;
+  uidLabel: string;
+  uidPattern: string;
+  uidHint: string;
+  requireRollNo: boolean;
+  customFields: CustomFormField[];
+  isActive: boolean;
+  sortOrder: number;
+}
 
 export type AppPage =
   | 'home'
@@ -34,6 +60,18 @@ export interface PublicWinnerInfo {
   registrationId: string | null;
 }
 
+export interface GamePrizeBreakdown {
+  confirmed: boolean;
+  firstPlacePercent?: number;
+  runnerUpPercent?: number;
+  refundRanks?: number[];
+  refundAmount?: number;
+  collectedAmount?: number;
+  firstPlace: number;
+  runnerUp: number;
+  total: number;
+}
+
 export interface PublicSettings {
   tournamentName: string;
   entryFee: number;
@@ -43,34 +81,9 @@ export interface PublicSettings {
   tournamentDate: string;
   venue: string;
   maxTeamsPerGame: number;
-  counts: {
-    freefire: { registered: number; approved: number; verified?: number };
-    bgmi: { registered: number; approved: number; verified?: number };
-  };
-  prizes: {
-    freefire: {
-      confirmed: boolean;
-      firstPlacePercent?: number;
-      runnerUpPercent?: number;
-      refundRanks?: number[];
-      refundAmount?: number;
-      collectedAmount?: number;
-      firstPlace: number;
-      runnerUp: number;
-      total: number;
-    };
-    bgmi: {
-      confirmed: boolean;
-      firstPlacePercent?: number;
-      runnerUpPercent?: number;
-      refundRanks?: number[];
-      refundAmount?: number;
-      collectedAmount?: number;
-      firstPlace: number;
-      runnerUp: number;
-      total: number;
-    };
-  };
+  games: GameConfig[];
+  counts: Record<string, { registered: number; approved: number; verified?: number }>;
+  prizes: Record<string, GamePrizeBreakdown>;
   winners: PublicWinnerInfo[];
   paymentInfo: {
     upiId: string;
@@ -78,6 +91,8 @@ export interface PublicSettings {
     instructions: string;
     deadline: string;
     screenshotUploadEnabled: boolean;
+    hasCustomQr: boolean;
+    qrImageUrl: string;
   };
   allowCrossGamePlayer: boolean;
   schedulesPublished: boolean;
@@ -97,6 +112,8 @@ export interface ScoringRule {
 export interface RegistrationReceipt {
   registrationId: string;
   game: GameKey;
+  gameName?: string;
+  teamSize?: number;
   teamName: string;
   captainName: string;
   captainEmail?: string;
@@ -136,11 +153,13 @@ export interface MatchScheduleItem {
 export interface StatusLookupResult {
   registrationId: string;
   game: GameKey;
+  gameName?: string;
   teamName: string;
   captainName: string;
   college: string;
   department: string;
   semester: string;
+  customResponses?: Record<string, string>;
   paymentStatus: PaymentStatus;
   registrationStatus: RegistrationStatus;
   groupId: string;
@@ -183,6 +202,7 @@ export interface AdminOverviewStats {
   totalTeams: number;
   freefireRegistrations: number;
   bgmiRegistrations: number;
+  countsByGame?: Record<string, number>;
   pendingPayments: number;
   verifiedPayments: number;
   approvedTeams: number;
@@ -202,6 +222,7 @@ export interface AdminTeamRecord {
   college: string;
   department: string;
   semester: string;
+  customResponses?: Record<string, string>;
   paymentStatus: PaymentStatus;
   registrationStatus: RegistrationStatus;
   groupId: string;

@@ -1,15 +1,17 @@
 import React from 'react';
 import { CheckCircle2, Printer } from 'lucide-react';
-import { AppPage, PaymentSubmissionReceipt, RegistrationReceipt } from '../types';
+import { AppPage, PaymentSubmissionReceipt, PublicSettings, RegistrationReceipt } from '../types';
 import { formatPaymentStatusLabel, formatRegistrationStatusLabel } from '../utils/api';
 
 interface SuccessViewProps {
+  settings?: PublicSettings | null;
   registrationReceipt: RegistrationReceipt | null;
   paymentReceipt: PaymentSubmissionReceipt | null;
   onNavigate: (page: AppPage, options?: { regId?: string }) => void;
 }
 
 export const SuccessView: React.FC<SuccessViewProps> = ({
+  settings,
   registrationReceipt,
   paymentReceipt,
   onNavigate,
@@ -17,6 +19,10 @@ export const SuccessView: React.FC<SuccessViewProps> = ({
   const regId = paymentReceipt?.registrationId || registrationReceipt?.registrationId || 'N/A';
   const teamName = paymentReceipt?.teamName || registrationReceipt?.teamName || 'Squad';
   const game = paymentReceipt?.game || registrationReceipt?.game || 'freefire';
+  const gameDisplay =
+    registrationReceipt?.gameName ||
+    settings?.games?.find((g) => g.slug === game)?.name ||
+    (game === 'freefire' ? 'Free Fire' : game === 'bgmi' ? 'BGMI' : game.toUpperCase());
   const paymentStatus = paymentReceipt?.paymentStatus || registrationReceipt?.paymentStatus || 'awaiting_payment';
   const regStatus = paymentReceipt?.registrationStatus || registrationReceipt?.registrationStatus || 'pending_approval';
   const submittedAt = paymentReceipt?.submittedAt || registrationReceipt?.createdAt || new Date().toISOString();
@@ -56,7 +62,7 @@ export const SuccessView: React.FC<SuccessViewProps> = ({
           <div className="flex items-center justify-between px-4 py-3">
             <span className="text-[#9CA3AF]">Game</span>
             <span className="font-semibold text-white">
-              {game === 'freefire' ? 'Free Fire' : 'BGMI'}
+              {gameDisplay}
             </span>
           </div>
           <div className="flex items-center justify-between px-4 py-3">

@@ -152,6 +152,7 @@ export function App() {
 
         {currentPage === 'success' && (
           <SuccessView
+            settings={settings}
             registrationReceipt={registrationReceipt}
             paymentReceipt={paymentReceipt}
             onNavigate={handleNavigate}
@@ -159,14 +160,14 @@ export function App() {
         )}
 
         {currentPage === 'status' && (
-          <StatusView initialRegId={pendingRegId} onNavigate={handleNavigate} />
+          <StatusView settings={settings} initialRegId={pendingRegId} onNavigate={handleNavigate} />
         )}
 
         {currentPage === 'rules' && <RulesView settings={settings} />}
 
-        {currentPage === 'schedule' && <ScheduleView initialGame={selectedGame} />}
+        {currentPage === 'schedule' && <ScheduleView settings={settings} initialGame={selectedGame} />}
 
-        {currentPage === 'leaderboard' && <LeaderboardView initialGame={selectedGame} />}
+        {currentPage === 'leaderboard' && <LeaderboardView settings={settings} initialGame={selectedGame} />}
 
         {currentPage === 'support' && (
           <SupportView mode="support" settings={settings} />

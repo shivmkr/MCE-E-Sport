@@ -1,23 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Clock, RefreshCw } from 'lucide-react';
-import { GameKey, MatchScheduleItem } from '../types';
+import { GameKey, MatchScheduleItem, PublicSettings } from '../types';
 import { apiFetch } from '../utils/api';
 
 interface ScheduleViewProps {
+  settings?: PublicSettings | null;
   initialGame?: GameKey;
 }
 
-export const ScheduleView: React.FC<ScheduleViewProps> = ({ initialGame = 'freefire' }) => {
+export const ScheduleView: React.FC<ScheduleViewProps> = ({ settings, initialGame = 'freefire' }) => {
+  const gamesList =
+    settings?.games && settings.games.length > 0
+      ? settings.games
+      : [
+          { slug: 'freefire', name: 'Free Fire' },
+          { slug: 'bgmi', name: 'BGMI' },
+        ];
   const [activeGame, setActiveGame] = useState<GameKey>(initialGame);
   const [matches, setMatches] = useState<MatchScheduleItem[]>([]);
   const [published, setPublished] = useState(true);
   const [loading, setLoading] = useState(true);
 
+  const resolveGameName = (slug: string) =>
+    gamesList.find((g) => g.slug === slug)?.name ||
+    (slug === 'freefire' ? 'Free Fire' : slug === 'bgmi' ? 'BGMI' : slug.toUpperCase());
+
   const loadMatches = async (g: GameKey) => {
     setLoading(true);
     try {
       const res = await apiFetch<{ published: boolean; matches: MatchScheduleItem[] }>(
-        `/api/matches?game=${g}`
+        `/api/matches?game=${encodeURIComponent(g)}`
       );
       setPublished(res.published);
       setMatches(res.matches || []);
@@ -27,6 +39,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ initialGame = 'freef
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (gamesList.length > 0 && !gamesList.some((g) => g.slug === activeGame)) {
+      setActiveGame(gamesList[0].slug);
+    }
+  }, [settings?.games]);
 
   useEffect(() => {
     loadMatches(activeGame);
@@ -56,24 +74,24 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ initialGame = 'freef
             Match Schedule
           </h1>
           <p className="text-sm text-[#9CA3AF] mt-1">
-            Separate lobby schedules for Free Fire and BGMI squads.
+            Separate lobby schedules for every active tournament game.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#111827] border border-white/10">
-            {(['freefire', 'bgmi'] as const).map((g) => (
+        <div className="flex items-center gap-2 max-w-full shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#111827] border border-white/10 overflow-x-auto no-scrollbar max-w-full">
+            {gamesList.map((g) => (
               <button
-                key={g}
+                key={g.slug}
                 type="button"
-                onClick={() => setActiveGame(g)}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors min-h-[40px] ${
-                  activeGame === g
+                onClick={() => setActiveGame(g.slug)}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
+                  activeGame === g.slug
                     ? 'btn-esports-primary text-white'
                     : 'btn-glass text-[#9CA3AF] hover:text-white'
                 }`}
               >
-                {g === 'freefire' ? 'Free Fire' : 'BGMI'}
+                {g.name}
               </button>
             ))}
           </div>
@@ -82,7 +100,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ initialGame = 'freef
             type="button"
             onClick={() => loadMatches(activeGame)}
             aria-label="Refresh match schedule"
-            className="btn-glass p-2.5 rounded-xl text-[#9CA3AF] hover:text-white min-h-[42px] min-w-[42px] flex items-center justify-center"
+            className="btn-glass p-2.5 rounded-xl text-[#9CA3AF] hover:text-white min-h-[42px] min-w-[42px] flex items-center justify-center shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -108,7 +126,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ initialGame = 'freef
       ) : matches.length === 0 ? (
         <div className="bg-esports-card rounded-2xl p-8 text-center space-y-2">
           <h2 className="font-display text-2xl font-bold text-white">
-            No {activeGame === 'freefire' ? 'Free Fire' : 'BGMI'} Matches Scheduled Yet
+            No {resolveGameName(activeGame)} Matches Scheduled Yet
           </h2>
           <p className="text-sm text-[#9CA3AF]">
             Check back soon for upcoming lobby dates and times.
@@ -124,7 +142,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ initialGame = 'freef
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-medium text-[#A78BFA]">
-                    {m.game === 'freefire' ? 'Free Fire' : 'BGMI'}
+                    {resolveGameName(m.game)}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono text-white">{m.groupId}</span>
