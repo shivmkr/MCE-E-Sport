@@ -72,7 +72,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ settings, initialGam
             Match Schedule
           </h1>
           <p className="text-sm text-[#9CA3AF] mt-1">
-            Separate lobby schedules for every active tournament game.
+            Separate lobby schedules for every active tournament game · Matches on{' '}
+            {settings?.tournamentDate || '18 Dec & 19 Dec 2026'}.
           </p>
         </div>
 
@@ -98,7 +99,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ settings, initialGam
             type="button"
             onClick={() => loadMatches(activeGame)}
             aria-label="Refresh match schedule"
-            className="btn-glass p-2.5 rounded-xl text-[#9CA3AF] hover:text-white min-h-[42px] min-w-[42px] flex items-center justify-center shrink-0"
+            className="btn-glass btn-icon p-2.5 rounded-xl text-[#9CA3AF] hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -112,13 +113,23 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ settings, initialGam
           </h2>
           <p className="text-sm text-[#9CA3AF] max-w-lg mx-auto">
             The organizing committee will publish group assignments and match timings once team
-            registrations and payment verifications are finalized.
+            registrations are finalized.
           </p>
         </div>
       ) : loading ? (
-        <div className="space-y-4">
+        <div className="space-y-4" aria-label="Loading match schedule">
           {[1, 2, 3].map((n) => (
-            <div key={n} className="h-24 rounded-2xl bg-[#111827] border border-white/10 animate-pulse" />
+            <div key={n} className="bg-esports-card rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row justify-between gap-4">
+              <div className="space-y-2.5 flex-1">
+                <div className="h-3.5 w-44 rounded skeleton-shimmer" />
+                <div className="h-7 w-36 rounded skeleton-shimmer" />
+                <div className="h-3.5 w-64 rounded skeleton-shimmer" />
+              </div>
+              <div className="space-y-2 md:items-end flex flex-col">
+                <div className="h-4 w-28 rounded skeleton-shimmer" />
+                <div className="h-4 w-24 rounded skeleton-shimmer" />
+              </div>
+            </div>
           ))}
         </div>
       ) : matches.length === 0 ? (
@@ -145,8 +156,9 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ settings, initialGam
                   <span aria-hidden="true">·</span>
                   <span className="font-mono text-white">{m.groupId}</span>
                   <span aria-hidden="true">·</span>
-                  <span className={`font-semibold uppercase ${statusBadgeColor(m.status)}`}>
-                    {m.status}
+                  <span className={`inline-flex items-center gap-1.5 font-semibold uppercase ${statusBadgeColor(m.status)}`}>
+                    {m.status === 'live' && <span className="live-dot" aria-hidden="true" />}
+                    <span>{m.status}</span>
                   </span>
                 </div>
                 <h2 className="font-display text-2xl font-bold text-white">

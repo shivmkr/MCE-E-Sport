@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import { AlertCircle, Search } from 'lucide-react';
 import { AppPage, PublicSettings, StatusLookupResult } from '../types';
-import {
-  formatPaymentStatusLabel,
-  formatRegistrationStatusLabel,
-} from '../utils/api';
+import { formatRegistrationStatusLabel } from '../utils/api';
 import { lookupRegistrationStatus } from '../services/tournamentStore';
+import { ButtonSpinner, CopyButton } from './MotionPrimitives';
 
 interface StatusViewProps {
   settings?: PublicSettings | null;
@@ -13,7 +11,7 @@ interface StatusViewProps {
   onNavigate: (page: AppPage, options?: { regId?: string }) => void;
 }
 
-export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId = '', onNavigate }) => {
+export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId = '', onNavigate: _onNavigate }) => {
   const [registrationId, setRegistrationId] = useState(initialRegId);
   const [captainPhone, setCaptainPhone] = useState('');
   const [loading, setLoading] = useState(false);
@@ -54,8 +52,8 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
           Check Registration Status
         </h1>
         <p className="text-sm text-[#9CA3AF]">
-          Enter your Registration ID and the captain&apos;s mobile number to check payment verification,
-          team approval, and assigned match schedules.
+          Enter your Registration ID and the captain&apos;s mobile number to check team approval
+          and assigned match schedules.
         </p>
       </div>
 
@@ -70,7 +68,7 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
               value={registrationId}
               onChange={(e) => setRegistrationId(e.target.value.toUpperCase())}
               placeholder="FF001 or BG001"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white input-esports min-h-[44px]"
             />
           </label>
 
@@ -83,13 +81,16 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
               value={captainPhone}
               onChange={(e) => setCaptainPhone(e.target.value)}
               placeholder="10-digit mobile number"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+              className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white input-esports min-h-[44px]"
             />
           </label>
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-sm text-[#EF4444] flex items-start gap-2">
+          <div
+            key={error}
+            className="animate-error-shake p-3.5 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-sm text-[#EF4444] flex items-start gap-2 shadow-[0_0_20px_-6px_rgba(239,68,68,0.45)]"
+          >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -98,19 +99,43 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
         <button
           type="submit"
           disabled={loading}
-          className="btn-esports-primary px-6 py-3 rounded-lg text-sm font-semibold inline-flex items-center gap-2 min-h-[44px]"
+          data-loading={loading ? 'true' : undefined}
+          className="btn-esports-primary px-6 py-3 rounded-lg text-sm font-semibold min-h-[44px]"
         >
-          <Search className="w-4 h-4" />
-          <span>{loading ? 'Checking...' : 'Check Status'}</span>
+          <ButtonSpinner loading={loading}>
+            <Search className="w-4 h-4" />
+            <span>Check Status</span>
+          </ButtonSpinner>
         </button>
       </form>
 
+      {loading && (
+        <div className="bg-esports-card rounded-2xl p-6 sm:p-8 space-y-5" aria-label="Loading team status">
+          <div className="space-y-2 border-b border-white/10 pb-4">
+            <div className="h-3.5 w-36 rounded skeleton-shimmer" />
+            <div className="h-7 w-56 rounded skeleton-shimmer" />
+            <div className="h-3.5 w-44 rounded skeleton-shimmer" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[0, 1].map((n) => (
+              <div key={n} className="h-20 rounded-xl skeleton-shimmer" />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[0, 1, 2, 3].map((n) => (
+              <div key={n} className="h-12 rounded-xl skeleton-shimmer" />
+            ))}
+          </div>
+        </div>
+      )}
+
       {result && (
-        <div className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-6">
+        <div className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-6 animate-fade-up">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
             <div>
-              <div className="font-mono text-xs text-[#A78BFA]">
-                {result.registrationId} · {resolveGameName(result.game, result.gameName)}
+              <div className="font-mono text-xs text-[#A78BFA] flex items-center gap-2">
+                <span>{result.registrationId} · {resolveGameName(result.game, result.gameName)}</span>
+                <CopyButton value={result.registrationId} label="Copy Registration ID" />
               </div>
               <h2 className="font-display text-2xl font-bold text-white mt-0.5">
                 {result.teamName}
@@ -121,23 +146,11 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-            <div className="p-4 rounded-xl bg-[#111827] border border-white/10">
-              <span className="block text-xs text-[#9CA3AF]">Payment Status</span>
-              <span
-                className={`font-semibold mt-1 block ${
-                  result.paymentStatus === 'payment_verified'
-                    ? 'text-[#22C55E]'
-                    : result.paymentStatus === 'payment_rejected'
-                    ? 'text-[#EF4444]'
-                    : 'text-white'
-                }`}
-              >
-                {formatPaymentStatusLabel(result.paymentStatus)}
-              </span>
-            </div>
-
-            <div className="p-4 rounded-xl bg-[#111827] border border-white/10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div
+              key={result.registrationStatus}
+              className="p-4 rounded-xl bg-[#111827] border border-white/10 status-pulse"
+            >
               <span className="block text-xs text-[#9CA3AF]">Approval Status</span>
               <span
                 className={`font-semibold mt-1 block ${
@@ -162,7 +175,7 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
 
           {result.paymentSummary?.note && (
             <div className="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444]">
-              Admin Payment Note: {result.paymentSummary.note}
+              Admin Note: {result.paymentSummary.note}
             </div>
           )}
 
@@ -210,7 +223,7 @@ export const StatusView: React.FC<StatusViewProps> = ({ settings, initialRegId =
             </h3>
             {result.registrationStatus !== 'approved' ? (
               <p className="text-xs text-[#9CA3AF]">
-                Match room details appear once your payment is verified and your team is approved.
+                Match room details appear once your team is approved.
               </p>
             ) : result.matches.length === 0 ? (
               <p className="text-xs text-[#9CA3AF]">

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Mail, Phone } from 'lucide-react';
 import { PublicSettings } from '../types';
 import { submitSupportMessage } from '../services/tournamentStore';
+import { ButtonSpinner } from './MotionPrimitives';
 
 interface SupportViewProps {
   mode: 'support' | 'legal';
@@ -11,10 +12,9 @@ interface SupportViewProps {
 
 export const SupportView: React.FC<SupportViewProps> = ({
   mode,
-  initialLegalTab = 'privacy',
+  initialLegalTab: _initialLegalTab = 'privacy',
   settings,
 }) => {
-  const [legalTab, setLegalTab] = useState<'privacy' | 'refund'>(initialLegalTab);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [registrationId, setRegistrationId] = useState('');
@@ -53,76 +53,32 @@ export const SupportView: React.FC<SupportViewProps> = ({
   if (mode === 'legal') {
     return (
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/10 pb-6">
-          <div>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
-              Tournament Policies
-            </h1>
-            <p className="text-sm text-[#9CA3AF] mt-1">
-              Data protection, retention, and entry fee refund governance.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#111827] border border-white/10 shrink-0">
-            <button
-              type="button"
-              onClick={() => setLegalTab('privacy')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
-                legalTab === 'privacy' ? 'btn-esports-primary text-white' : 'btn-glass text-[#9CA3AF] hover:text-white'
-              }`}
-            >
-              Privacy Policy
-            </button>
-            <button
-              type="button"
-              onClick={() => setLegalTab('refund')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
-                legalTab === 'refund' ? 'btn-esports-primary text-white' : 'btn-glass text-[#9CA3AF] hover:text-white'
-              }`}
-            >
-              Refund Policy
-            </button>
-          </div>
+        <div className="border-b border-white/10 pb-6">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
+            Tournament Privacy Policy
+          </h1>
+          <p className="text-sm text-[#9CA3AF] mt-1">
+            Data protection and retention governance for registered participants.
+          </p>
         </div>
 
-        {legalTab === 'privacy' ? (
-          <div className="bg-esports-card rounded-2xl p-6 sm:p-8 space-y-4 text-sm text-[#9CA3AF] leading-relaxed">
-            <h2 className="font-display text-2xl font-bold text-white">Privacy &amp; Data Retention Policy</h2>
-            <p>
-              We collect only the player and team details necessary for administering the College
-              Esports Championship: team name, captain contact number, college department, player
-              in-game names, game UIDs, and payment verification references.
-            </p>
-            <p>
-              Private contact numbers, transaction UTR references, and payment verification
-              screenshots are never exposed on public leaderboards, match schedules, or public
-              status lookups. Screenshots are stored in restricted non-public storage accessible only
-              to authenticated organizing committee administrators.
-            </p>
-            <p>
-              All personal registration records and verification screenshots are retained solely for
-              tournament administration and audit compliance, and deleted within 60 days after final
-              prize settlement.
-            </p>
-          </div>
-        ) : (
-          <div className="bg-esports-card rounded-2xl p-6 sm:p-8 space-y-4 text-sm text-[#9CA3AF] leading-relaxed">
-            <h2 className="font-display text-2xl font-bold text-white">Entry Fee &amp; Refund Policy</h2>
-            <p>
-              The entry fee is strictly ₹{settings?.entryFee ?? 99} per 4-player team (not per
-              player). Submitting an incorrect or duplicate UTR does not qualify as verified payment.
-            </p>
-            <p>
-              Once a squad&apos;s payment is verified and the team is approved for competition, entry
-              fees are non-refundable if the squad withdraws voluntarily, arrives late to lobbies, or
-              is disqualified for rule violations or cheating.
-            </p>
-            <p>
-              Full refunds are issued only if the organizing committee cancels a tournament division
-              prior to match commencement or confirms an accidental duplicate payment via bank records.
-            </p>
-          </div>
-        )}
+        <div className="bg-esports-card rounded-2xl p-6 sm:p-8 space-y-4 text-sm text-[#9CA3AF] leading-relaxed">
+          <h2 className="font-display text-2xl font-bold text-white">Privacy &amp; Data Retention Policy</h2>
+          <p>
+            We collect only the player and team details necessary for administering the College
+            Esports Championship: team name, captain contact number and email, college department,
+            player names, Roll Numbers, in-game names, and game UIDs.
+          </p>
+          <p>
+            Private contact numbers, emails, and Roll Numbers are never exposed on public
+            leaderboards, match schedules, or public status lookups. Registration records are
+            accessible only to authenticated organizing committee administrators.
+          </p>
+          <p>
+            All personal registration records are retained solely for tournament administration and
+            eligibility checks, and deleted within 60 days after the tournament concludes.
+          </p>
+        </div>
       </div>
     );
   }
@@ -137,7 +93,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
           Contact &amp; Support
         </h1>
         <p className="text-sm text-[#9CA3AF]">
-          Have a question about team registration, QR payment verification, or match schedules? Send a
+          Have a question about team registration, eligibility, or match schedules? Send a
           message — it goes directly to the Super Admin email ({settings?.contactEmail || 'shivamkumarsv616@gmail.com'}).
         </p>
       </div>
@@ -155,7 +111,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
               <span>{settings?.contactPhone || '8578828580'}</span>
             </div>
             <p className="pt-2 leading-relaxed">
-              {settings?.organizerInfo || 'Student Sports & Gaming Council — Super Admin Contact (Shivam Kumar)'}
+              Organized by {settings?.organizerInfo || 'Department of CSE'} · In Collaboration with TDSO
             </p>
           </div>
         </div>
@@ -169,7 +125,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="input-esports w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white min-h-[44px]"
               />
             </label>
             <label className="block space-y-1">
@@ -179,7 +135,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="input-esports w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white min-h-[44px]"
               />
             </label>
           </div>
@@ -192,7 +148,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
                 value={registrationId}
                 onChange={(e) => setRegistrationId(e.target.value.toUpperCase())}
                 placeholder="FF001 / BG001"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="input-esports w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white min-h-[44px]"
               />
             </label>
             <label className="block space-y-1">
@@ -202,8 +158,8 @@ export const SupportView: React.FC<SupportViewProps> = ({
                 required
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                placeholder="Payment verification / Roster inquiry"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                placeholder="Registration / Roster inquiry"
+                className="input-esports w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white min-h-[44px]"
               />
             </label>
           </div>
@@ -215,19 +171,27 @@ export const SupportView: React.FC<SupportViewProps> = ({
               rows={4}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6]"
+              className="input-esports w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white"
             />
           </label>
 
           {error && (
-            <div className="p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-center gap-2">
+            <div
+              key={error}
+              role="alert"
+              className="animate-error-shake p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-center gap-2"
+            >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="p-3 rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/40 text-xs text-[#22C55E] flex items-center gap-2">
+            <div
+              key={successMsg}
+              role="status"
+              className="status-pulse p-3 rounded-lg bg-[#22C55E]/10 border border-[#22C55E]/40 text-xs text-[#22C55E] flex items-center gap-2"
+            >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{successMsg}</span>
             </div>
@@ -236,9 +200,10 @@ export const SupportView: React.FC<SupportViewProps> = ({
           <button
             type="submit"
             disabled={submitting}
+            data-loading={submitting ? 'true' : undefined}
             className="btn-esports-primary px-6 py-3 rounded-lg text-sm font-semibold min-h-[44px]"
           >
-            {submitting ? 'Sending...' : 'Send Support Message'}
+            <ButtonSpinner loading={submitting}>Send Support Message</ButtonSpinner>
           </button>
         </form>
       </div>

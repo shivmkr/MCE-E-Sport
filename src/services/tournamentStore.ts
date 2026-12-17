@@ -83,26 +83,25 @@ export interface SettingsDocData {
 
 export const DEFAULT_SETTINGS_DATA: SettingsDocData = {
   tournamentName: 'College Esports Championship 2026',
-  entryFee: 99,
+  entryFee: 0,
   registrationStatus: 'open',
   registrationStart: '2026-11-01T09:00',
   registrationEnd: '2026-12-16T23:59',
-  tournamentDate: '17 Dec 2026 to 19 Dec 2026',
+  tournamentDate: '18 Dec & 19 Dec 2026',
   venue: 'MCE Motihari Auditorium',
   maxTeamsPerGame: 48,
   allowCrossGamePlayer: true,
   schedulesPublished: true,
   announcementText:
-    'Registrations Open till 16 Dec 2026 · MCE Motihari Auditorium · 17–19 Dec 2026',
+    'Free Registrations Open · Department of CSE × TDSO · Matches on 18 & 19 Dec 2026',
   contactEmail: SUPER_ADMIN_EMAIL,
   contactPhone: '8578828580',
-  organizerInfo: 'Student Sports & Gaming Council — MCE Motihari',
-  paymentUpiId: 'mce-esports@upi',
-  paymentAccountName: 'MCE Motihari Esports Committee',
-  paymentInstructions:
-    'Scan the QR code above to pay ₹99 per squad, then enter your 8–32 character UPI Transaction / UTR ID below.',
-  paymentDeadline: '16 Dec 2026, 11:59 PM',
-  screenshotUploadEnabled: true,
+  organizerInfo: 'Department of CSE',
+  paymentUpiId: '',
+  paymentAccountName: '',
+  paymentInstructions: '',
+  paymentDeadline: '',
+  screenshotUploadEnabled: false,
   hasCustomQr: false,
   qrUpdatedAt: '',
   ffPrizeConfirmed: false,
@@ -121,7 +120,7 @@ export const DEFAULT_GAMES_LIST: GameConfig[] = [
     shortCode: 'FF',
     subtitle: 'Battle Royale Squad',
     teamSize: 4,
-    entryFee: 99,
+    entryFee: 0,
     maxTeams: 48,
     uidLabel: 'Free Fire UID',
     uidPattern: '^\\d{8,12}$',
@@ -137,7 +136,7 @@ export const DEFAULT_GAMES_LIST: GameConfig[] = [
     shortCode: 'BG',
     subtitle: 'Battlegrounds Mobile India',
     teamSize: 4,
-    entryFee: 99,
+    entryFee: 0,
     maxTeams: 48,
     uidLabel: 'BGMI Character ID',
     uidPattern: '^\\d{9,12}$',
@@ -313,6 +312,29 @@ function sanitizeSettingsForDoc(input: Partial<SettingsDocData>): SettingsDocDat
   const entryFeeNum = Number(input.entryFee);
   const maxTeamsNum = Number(input.maxTeamsPerGame);
 
+  const rawDate = clamp(
+    input.tournamentDate || DEFAULT_SETTINGS_DATA.tournamentDate,
+    DEFAULT_SETTINGS_DATA.tournamentDate,
+    80
+  );
+  const normalizedDate =
+    /^17\s*dec\s*2026\s*(to|-|–)\s*19\s*dec\s*2026$/i.test(rawDate)
+      ? DEFAULT_SETTINGS_DATA.tournamentDate
+      : rawDate;
+
+  const rawOrganizer = clamp(input.organizerInfo, DEFAULT_SETTINGS_DATA.organizerInfo, 200);
+  const normalizedOrganizer =
+    !rawOrganizer || /^student sports\s*&\s*gaming council/i.test(rawOrganizer)
+      ? DEFAULT_SETTINGS_DATA.organizerInfo
+      : rawOrganizer;
+
+  const rawAnnouncement = clamp(input.announcementText, '', 300);
+  const normalizedAnnouncement = rawAnnouncement
+    ? rawAnnouncement
+        .replace(/17\s*[–-]\s*19\s*Dec\s*2026/gi, '18–19 Dec 2026')
+        .replace(/17\s*Dec\s*2026\s*to\s*19\s*Dec\s*2026/gi, '18 Dec & 19 Dec 2026')
+    : '';
+
   return {
     tournamentName: clamp(
       input.tournamentName || DEFAULT_SETTINGS_DATA.tournamentName,
@@ -326,11 +348,7 @@ function sanitizeSettingsForDoc(input: Partial<SettingsDocData>): SettingsDocDat
     registrationStatus: rawStatus,
     registrationStart: clamp(input.registrationStart, DEFAULT_SETTINGS_DATA.registrationStart, 40),
     registrationEnd: clamp(input.registrationEnd, DEFAULT_SETTINGS_DATA.registrationEnd, 40),
-    tournamentDate: clamp(
-      input.tournamentDate || DEFAULT_SETTINGS_DATA.tournamentDate,
-      DEFAULT_SETTINGS_DATA.tournamentDate,
-      80
-    ),
+    tournamentDate: normalizedDate,
     venue: clamp(input.venue || DEFAULT_SETTINGS_DATA.venue, DEFAULT_SETTINGS_DATA.venue, 160),
     maxTeamsPerGame:
       Number.isFinite(maxTeamsNum) && maxTeamsNum >= 4
@@ -342,10 +360,10 @@ function sanitizeSettingsForDoc(input: Partial<SettingsDocData>): SettingsDocDat
     schedulesPublished: Boolean(
       input.schedulesPublished ?? DEFAULT_SETTINGS_DATA.schedulesPublished
     ),
-    announcementText: clamp(input.announcementText, '', 300),
+    announcementText: normalizedAnnouncement,
     contactEmail: clamp(input.contactEmail, DEFAULT_SETTINGS_DATA.contactEmail, 120),
     contactPhone: clamp(input.contactPhone, DEFAULT_SETTINGS_DATA.contactPhone, 30),
-    organizerInfo: clamp(input.organizerInfo, DEFAULT_SETTINGS_DATA.organizerInfo, 200),
+    organizerInfo: normalizedOrganizer,
     paymentUpiId: clamp(input.paymentUpiId, DEFAULT_SETTINGS_DATA.paymentUpiId, 100),
     paymentAccountName: clamp(
       input.paymentAccountName,
@@ -448,7 +466,7 @@ export async function fetchPublicSettings(): Promise<PublicSettings> {
     );
     const snap = await getDocs(q);
     gamesList = snap.docs
-      .map((d) => d.data() as GameConfig)
+      .map((d) => ({ ...(d.data() as GameConfig), entryFee: 0 }))
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'games');
@@ -457,7 +475,7 @@ export async function fetchPublicSettings(): Promise<PublicSettings> {
   if (gamesList.length === 0) {
     gamesList = DEFAULT_GAMES_LIST.map((g) => ({
       ...g,
-      entryFee: settingsDoc.entryFee,
+      entryFee: 0,
       maxTeams: settingsDoc.maxTeamsPerGame,
     }));
   }
@@ -491,7 +509,6 @@ export async function fetchPublicSettings(): Promise<PublicSettings> {
       }
       if (t.paymentStatus === 'payment_verified') {
         counts[slug].verified += 1;
-        collectedByGame[slug] += Number(t.entryFee) || settingsDoc.entryFee || 99;
       }
     }
   } catch (err) {
@@ -521,23 +538,11 @@ export async function fetchPublicSettings(): Promise<PublicSettings> {
     handleFirestoreError(err, OperationType.LIST, 'public_winners');
   }
 
-  let qrImageUrl = '';
-  if (settingsDoc.hasCustomQr) {
-    try {
-      const qrSnap = await getDoc(doc(db, 'public_assets', 'payment_qr'));
-      if (qrSnap.exists()) {
-        qrImageUrl = String(qrSnap.data().dataUrl || '');
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, 'public_assets/payment_qr');
-    }
-  }
-
   const prizes = buildPublicPrizeBreakdown(gamesList, settingsDoc, counts, collectedByGame);
 
   return {
     tournamentName: settingsDoc.tournamentName,
-    entryFee: settingsDoc.entryFee,
+    entryFee: 0,
     registrationStatus: settingsDoc.registrationStatus,
     registrationStart: settingsDoc.registrationStart,
     registrationEnd: settingsDoc.registrationEnd,
@@ -549,13 +554,13 @@ export async function fetchPublicSettings(): Promise<PublicSettings> {
     prizes,
     winners,
     paymentInfo: {
-      upiId: settingsDoc.paymentUpiId,
-      accountName: settingsDoc.paymentAccountName,
-      instructions: settingsDoc.paymentInstructions,
-      deadline: settingsDoc.paymentDeadline,
-      screenshotUploadEnabled: settingsDoc.screenshotUploadEnabled,
-      hasCustomQr: Boolean(settingsDoc.hasCustomQr && qrImageUrl),
-      qrImageUrl,
+      upiId: '',
+      accountName: '',
+      instructions: '',
+      deadline: '',
+      screenshotUploadEnabled: false,
+      hasCustomQr: false,
+      qrImageUrl: '',
     },
     allowCrossGamePlayer: settingsDoc.allowCrossGamePlayer,
     schedulesPublished: settingsDoc.schedulesPublished,
@@ -711,12 +716,12 @@ export interface SubmitRegistrationInput {
   agreements: {
     rules: boolean;
     eligibility: boolean;
-    refundPolicy: boolean;
+    refundPolicy?: boolean;
     accuracy: boolean;
   };
-  transactionId: string;
-  paymentDate: string;
-  screenshotFile: File | null;
+  transactionId?: string;
+  paymentDate?: string;
+  screenshotFile?: File | null;
 }
 
 export async function submitRegistrationToFirebase(
@@ -726,23 +731,11 @@ export async function submitRegistrationToFirebase(
   const gameSlug = gameConfig.slug.trim().toLowerCase();
   const cleanPhone = normalizeIndianPhone(input.captainPhone);
   const cleanEmail = input.captainEmail.trim().toLowerCase();
-  const cleanTx = input.transactionId.trim().toUpperCase();
   const cleanTeamName = input.teamName.trim().slice(0, 60);
-
-  let compressedScreenshot: {
-    dataUrl: string;
-    mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
-  } | null = null;
-  if (input.screenshotFile) {
-    compressedScreenshot = await compressImageToDataUrl(input.screenshotFile, {
-      maxWidth: 1100,
-      targetMaxBytes: 420_000,
-    });
-  }
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   // Build deterministic unique lock keys prior to transaction
   const teamLockKey = await buildUniqueLockKey('team', gameSlug, cleanTeamName);
-  const txLockKey = await buildUniqueLockKey('tx', gameSlug, cleanTx);
   const uidLockEntries = await Promise.all(
     input.players.map(async (p) => ({
       uid: p.gameUid.trim(),
@@ -780,12 +773,10 @@ export async function submitRegistrationToFirebase(
 
       const counterRef = doc(db, 'counters', gameSlug);
       const teamLockRef = doc(db, 'unique_locks', teamLockKey);
-      const txLockRef = doc(db, 'unique_locks', txLockKey);
 
-      const [counterSnap, teamLockSnap, txLockSnap, uidSnaps, rollSnaps] = await Promise.all([
+      const [counterSnap, teamLockSnap, uidSnaps, rollSnaps] = await Promise.all([
         tx.get(counterRef),
         tx.get(teamLockRef),
-        tx.get(txLockRef),
         Promise.all(uidLockEntries.map((e) => tx.get(doc(db, 'unique_locks', e.key)))),
         Promise.all(rollLockEntries.map((e) => tx.get(doc(db, 'unique_locks', e.key)))),
       ]);
@@ -793,11 +784,6 @@ export async function submitRegistrationToFirebase(
       if (teamLockSnap.exists()) {
         throw new ValidationError(
           `Team name "${cleanTeamName}" is already registered in ${gameConfig.name}.`
-        );
-      }
-      if (txLockSnap.exists()) {
-        throw new ValidationError(
-          `Payment UTR / Transaction ID "${cleanTx}" has already been submitted.`
         );
       }
       for (let i = 0; i < uidSnaps.length; i++) {
@@ -881,10 +867,10 @@ export async function submitRegistrationToFirebase(
           refundPolicy: true,
           accuracy: true,
         },
-        entryFee: gameConfig.entryFee,
-        transactionId: cleanTx,
-        paymentDate: input.paymentDate.slice(0, 30),
-        hasScreenshot: Boolean(compressedScreenshot),
+        entryFee: 0,
+        transactionId: `FREE_ENTRY_${regId}`.slice(0, 32),
+        paymentDate: todayIso,
+        hasScreenshot: false,
         paymentStatus: 'under_verification',
         registrationStatus: 'pending_approval',
         groupId: '',
@@ -905,7 +891,7 @@ export async function submitRegistrationToFirebase(
         gameName: gameConfig.name.slice(0, 50),
         teamName: cleanTeamName,
         college: input.college.trim().slice(0, 120),
-        entryFee: gameConfig.entryFee,
+        entryFee: 0,
         paymentStatus: 'under_verification',
         registrationStatus: 'pending_approval',
         groupId: '',
@@ -940,7 +926,7 @@ export async function submitRegistrationToFirebase(
         playersSummary,
         paymentSummary: {
           status: 'under_verification',
-          paymentDate: input.paymentDate.slice(0, 30),
+          paymentDate: todayIso,
           verificationDate: '',
           note: '',
         },
@@ -951,12 +937,6 @@ export async function submitRegistrationToFirebase(
       // Write uniqueness locks
       tx.set(teamLockRef, {
         lockType: 'team',
-        game: gameSlug,
-        regId,
-        createdAt: nowTs,
-      });
-      tx.set(txLockRef, {
-        lockType: 'tx',
         game: gameSlug,
         regId,
         createdAt: nowTs,
@@ -978,15 +958,6 @@ export async function submitRegistrationToFirebase(
         });
       }
 
-      if (compressedScreenshot) {
-        tx.set(doc(db, 'payment_screenshots', regId), {
-          registrationId: regId,
-          mimeType: compressedScreenshot.mimeType,
-          dataUrl: compressedScreenshot.dataUrl,
-          createdAt: nowTs,
-        });
-      }
-
       return {
         registrationId: regId,
         game: gameSlug,
@@ -998,7 +969,7 @@ export async function submitRegistrationToFirebase(
         college: input.college.trim(),
         department: input.department.trim(),
         semester: input.semester.trim(),
-        entryFee: gameConfig.entryFee,
+        entryFee: 0,
         paymentStatus: 'under_verification' as const,
         registrationStatus: 'pending_approval' as const,
         createdAt: new Date().toISOString(),
@@ -1281,16 +1252,10 @@ export async function loadAdminDashboardBundle(): Promise<AdminBundleData> {
         })
       : { ...DEFAULT_SETTINGS_DATA };
 
-    let qrImageUrl = '';
-    if (settingsDoc.hasCustomQr) {
-      const qrSnap = await getDoc(doc(db, 'public_assets', 'payment_qr'));
-      if (qrSnap.exists()) {
-        qrImageUrl = String(qrSnap.data().dataUrl || '');
-      }
-    }
+    const qrImageUrl = '';
 
     const games: GameConfig[] = gamesSnap.docs
-      .map((d) => d.data() as GameConfig)
+      .map((d) => ({ ...(d.data() as GameConfig), entryFee: 0 }))
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 
     const teams: AdminTeamRecord[] = regsSnap.docs
@@ -1507,6 +1472,7 @@ export async function loadAdminDashboardBundle(): Promise<AdminBundleData> {
       payouts,
       adminSettings: {
         ...settingsDoc,
+        entryFee: 0,
         qrImageUrl,
       },
       games,
@@ -1901,7 +1867,7 @@ export async function adminSavePayout(
       'UPDATE_PAYOUT',
       'payout',
       docId,
-      `Updated ${payout.game.toUpperCase()} ${payout.position}: ${selectedTeam?.registrationId || 'TBD'} (₹${draft.prizeAmount})`
+      `Updated ${payout.game.toUpperCase()} top team: ${selectedTeam?.registrationId || 'TBD'}`
     );
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `payouts/${docId}`);
@@ -2198,11 +2164,8 @@ export function exportTeamsToCsv(teams: AdminTeamRecord[], gameFilter: 'all' | G
     'College',
     'Department',
     'Semester',
-    'Payment Status',
     'Registration Status',
     'Group',
-    'UTR / Transaction ID',
-    'Payment Date',
     'Players (Name | Roll No | IGN | UID)',
     'Custom Responses',
     'Created At',
@@ -2218,11 +2181,8 @@ export function exportTeamsToCsv(teams: AdminTeamRecord[], gameFilter: 'all' | G
     t.college,
     t.department,
     t.semester,
-    t.paymentStatus,
     t.registrationStatus,
     t.groupId || '',
-    t.latestPayment?.transactionId || '',
-    t.latestPayment?.paymentDate || '',
     t.players
       .map((p) => `${p.fullName} | ${p.rollNo || 'N/A'} | ${p.inGameName} | ${p.gameUid}`)
       .join(' ; '),

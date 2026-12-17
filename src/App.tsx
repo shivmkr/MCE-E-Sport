@@ -131,58 +131,60 @@ export function App() {
       />
 
       <main className="flex-1 w-full">
-        {currentPage === 'home' && (
-          <HomeView settings={settings} onNavigate={handleNavigate} />
-        )}
+        <div key={currentPage} className="animate-fade-up">
+          {currentPage === 'home' && (
+            <HomeView settings={settings} onNavigate={handleNavigate} />
+          )}
 
-        {currentPage === 'register' && (
-          <RegistrationView
-            settings={settings}
-            initialGame={selectedGame}
-            onSuccess={(receipt) => {
-              setRegistrationReceipt(receipt);
-              setPaymentReceipt(null);
-              setPendingRegId(receipt.registrationId);
-              loadSettings();
-              handleNavigate('success', { regId: receipt.registrationId });
-            }}
-            onNavigate={handleNavigate}
-          />
-        )}
+          {currentPage === 'register' && (
+            <RegistrationView
+              settings={settings}
+              initialGame={selectedGame}
+              onSuccess={(receipt) => {
+                setRegistrationReceipt(receipt);
+                setPaymentReceipt(null);
+                setPendingRegId(receipt.registrationId);
+                loadSettings();
+                handleNavigate('success', { regId: receipt.registrationId });
+              }}
+              onNavigate={handleNavigate}
+            />
+          )}
 
-        {currentPage === 'success' && (
-          <SuccessView
-            settings={settings}
-            registrationReceipt={registrationReceipt}
-            paymentReceipt={paymentReceipt}
-            onNavigate={handleNavigate}
-          />
-        )}
+          {currentPage === 'success' && (
+            <SuccessView
+              settings={settings}
+              registrationReceipt={registrationReceipt}
+              paymentReceipt={paymentReceipt}
+              onNavigate={handleNavigate}
+            />
+          )}
 
-        {currentPage === 'status' && (
-          <StatusView settings={settings} initialRegId={pendingRegId} onNavigate={handleNavigate} />
-        )}
+          {currentPage === 'status' && (
+            <StatusView settings={settings} initialRegId={pendingRegId} onNavigate={handleNavigate} />
+          )}
 
-        {currentPage === 'rules' && <RulesView settings={settings} />}
+          {currentPage === 'rules' && <RulesView settings={settings} />}
 
-        {currentPage === 'schedule' && <ScheduleView settings={settings} initialGame={selectedGame} />}
+          {currentPage === 'schedule' && <ScheduleView settings={settings} initialGame={selectedGame} />}
 
-        {currentPage === 'leaderboard' && <LeaderboardView settings={settings} initialGame={selectedGame} />}
+          {currentPage === 'leaderboard' && <LeaderboardView settings={settings} initialGame={selectedGame} />}
 
-        {currentPage === 'support' && (
-          <SupportView mode="support" settings={settings} />
-        )}
+          {currentPage === 'support' && (
+            <SupportView mode="support" settings={settings} />
+          )}
 
-        {currentPage === 'legal' && (
-          <SupportView mode="legal" initialLegalTab={legalTab} settings={settings} />
-        )}
+          {currentPage === 'legal' && (
+            <SupportView mode="legal" initialLegalTab={legalTab} settings={settings} />
+          )}
 
-        {currentPage === 'admin' && (
-          <AdminDashboardView
-            onSettingsUpdated={loadSettings}
-            onAuthPathChange={handleAdminAuthPathChange}
-          />
-        )}
+          {currentPage === 'admin' && (
+            <AdminDashboardView
+              onSettingsUpdated={loadSettings}
+              onAuthPathChange={handleAdminAuthPathChange}
+            />
+          )}
+        </div>
       </main>
 
       <Footer settings={settings} onNavigate={handleNavigate} />

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AppPage, PublicSettings } from '../types';
+import { BrandLogo } from './MotionPrimitives';
 
 interface FooterProps {
   settings: PublicSettings | null;
@@ -12,7 +13,8 @@ export const Footer: React.FC<FooterProps> = ({ settings, onNavigate }) => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           <div className="md:col-span-2 space-y-3">
-            <h2 className="font-display text-xl font-bold text-white">
+            <BrandLogo />
+            <h2 className="font-display text-lg font-bold text-white/90">
               {settings?.tournamentName || 'College Esports Championship'}
             </h2>
             <p className="text-sm leading-relaxed max-w-md">
@@ -20,7 +22,7 @@ export const Footer: React.FC<FooterProps> = ({ settings, onNavigate }) => {
               for Free Fire and Battlegrounds Mobile India (BGMI).
             </p>
             <p className="text-xs text-[#9CA3AF]/80">
-              {settings?.organizerInfo || 'Student Sports & Gaming Council — Official Campus Esports Committee'}
+              Organized by {settings?.organizerInfo || 'Department of CSE'} · In Collaboration with TDSO
             </p>
           </div>
 
@@ -28,29 +30,29 @@ export const Footer: React.FC<FooterProps> = ({ settings, onNavigate }) => {
             <h3 className="text-xs font-semibold uppercase tracking-wider text-white">
               Tournament Links
             </h3>
-            <ul className="space-y-2 text-sm">
+            <ul className="space-y-1 text-sm">
               <li>
-                <button type="button" onClick={() => onNavigate('rules')} className="hover:text-white transition-colors">
+                <button type="button" onClick={() => onNavigate('rules')} className="footer-link-nudge">
                   Rules &amp; Regulations
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => onNavigate('schedule')} className="hover:text-white transition-colors">
+                <button type="button" onClick={() => onNavigate('schedule')} className="footer-link-nudge">
                   Match Schedule
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => onNavigate('leaderboard')} className="hover:text-white transition-colors">
+                <button type="button" onClick={() => onNavigate('leaderboard')} className="footer-link-nudge">
                   Official Leaderboards
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => onNavigate('status')} className="hover:text-white transition-colors">
+                <button type="button" onClick={() => onNavigate('status')} className="footer-link-nudge">
                   Check Team Status
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => onNavigate('support')} className="hover:text-white transition-colors">
+                <button type="button" onClick={() => onNavigate('support')} className="footer-link-nudge">
                   Contact &amp; Support
                 </button>
               </li>
@@ -61,12 +63,12 @@ export const Footer: React.FC<FooterProps> = ({ settings, onNavigate }) => {
             <h3 className="text-xs font-semibold uppercase tracking-wider text-white">
               Policies &amp; Committee
             </h3>
-            <ul className="space-y-2 text-sm">
+            <ul className="space-y-1 text-sm">
               <li>
                 <button
                   type="button"
                   onClick={() => onNavigate('legal', { legalTab: 'privacy' })}
-                  className="hover:text-white transition-colors"
+                  className="footer-link-nudge"
                 >
                   Privacy Policy
                 </button>
@@ -74,17 +76,8 @@ export const Footer: React.FC<FooterProps> = ({ settings, onNavigate }) => {
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigate('legal', { legalTab: 'refund' })}
-                  className="hover:text-white transition-colors"
-                >
-                  Refund Policy
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
                   onClick={() => onNavigate('admin')}
-                  className="text-[#A78BFA] hover:text-white transition-colors font-medium"
+                  className="footer-link-nudge text-[#A78BFA] font-medium"
                 >
                   Organizer Admin Portal
                 </button>
@@ -101,7 +94,7 @@ export const Footer: React.FC<FooterProps> = ({ settings, onNavigate }) => {
           <p>
             &copy; {new Date().getFullYear()} {settings?.tournamentName || 'College Esports Championship'}. All rights reserved.
           </p>
-          <p>Free Fire &amp; BGMI · ₹99 per Squad of 4 · Verified Official Brackets</p>
+          <p>Free Fire &amp; BGMI · Free Entry · Matches: {settings?.tournamentDate || '18 Dec & 19 Dec 2026'}</p>
         </div>
       </div>
     </footer>

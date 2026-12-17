@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { AppPage } from '../types';
+import { BrandLogo } from './MotionPrimitives';
 
 interface NavbarProps {
   currentPage: AppPage;
@@ -14,6 +14,16 @@ export const Navbar: React.FC<NavbarProps> = ({
   registrationOpen,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 10);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const navLinks: { id: AppPage; label: string }[] = [
     { id: 'home', label: 'Home' },
@@ -21,7 +31,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'leaderboard', label: 'Leaderboard' },
     { id: 'status', label: 'Status' },
     { id: 'rules', label: 'Rules' },
-    { id: 'admin', label: 'Admin' },
   ];
 
   const handleLink = (page: AppPage, sectionId?: string) => {
@@ -30,21 +39,26 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full h-16 bg-[#080B14]/85 backdrop-blur-xl border-b border-white/10 no-print">
+    <header
+      className={`sticky top-0 z-40 w-full h-16 bg-[#080B14]/82 backdrop-blur-xl border-b border-white/10 no-print navbar-shell ${
+        scrolled ? 'navbar-scrolled' : ''
+      }`}
+    >
       <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
-        {/* Zone 1: Single-line brand wordmark */}
+        {/* Zone 1: Brand logo & wordmark */}
         <button
           type="button"
           onClick={() => handleLink('home')}
-          className="text-left font-display text-lg sm:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#8B5CF6] rounded"
+          className="text-left whitespace-nowrap shrink-0 rounded-lg py-1 min-h-[44px] inline-flex items-center focus-visible:outline-2 focus-visible:outline-[#A78BFA]"
+          aria-label="MCE E-Sport Home"
         >
-          College Esports
+          <BrandLogo />
         </button>
 
         {/* Zone 2: Concise single-line navigation links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#9CA3AF]"
+          className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#9CA3AF]"
         >
           {navLinks.map((item) => {
             const active = currentPage === item.id;
@@ -53,18 +67,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleLink(item.id)}
-                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-[#8B5CF6] rounded ${
-                  active
-                    ? 'text-white font-semibold'
-                    : item.id === 'admin'
-                    ? 'text-[#A78BFA] hover:text-white'
-                    : 'hover:text-white'
+                data-active={active ? 'true' : 'false'}
+                className={`nav-link-underline py-1.5 whitespace-nowrap shrink-0 transition-colors rounded ${
+                  active ? 'text-white font-semibold' : 'hover:text-white'
                 }`}
               >
                 {item.label}
-                {active && (
-                  <span className="absolute left-0 right-0 -bottom-0.5 h-0.5 bg-[#8B5CF6] rounded-full" />
-                )}
               </button>
             );
           })}
@@ -75,7 +83,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={() => handleLink('register')}
-            className="btn-esports-primary px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 min-h-[40px]"
+            className="btn-esports-primary px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 min-h-[44px]"
           >
             {registrationOpen ? 'Register Team' : 'Registration'}
           </button>
@@ -83,18 +91,34 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="lg:hidden btn-glass p-2 rounded-lg text-white min-h-[40px] min-w-[40px] flex items-center justify-center"
+            className="lg:hidden btn-glass btn-icon p-2 rounded-lg text-white min-h-[44px] min-w-[44px] flex items-center justify-center"
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            <span className="w-5 h-5 relative flex flex-col items-center justify-center" aria-hidden="true">
+              <span
+                className={`hamburger-line absolute w-4 h-0.5 bg-current rounded-full ${
+                  mobileMenuOpen ? 'rotate-45 translate-y-0' : '-translate-y-1.5'
+                }`}
+              />
+              <span
+                className={`hamburger-line absolute w-4 h-0.5 bg-current rounded-full ${
+                  mobileMenuOpen ? 'opacity-0 scale-x-0' : 'opacity-100 scale-x-100'
+                }`}
+              />
+              <span
+                className={`hamburger-line absolute w-4 h-0.5 bg-current rounded-full ${
+                  mobileMenuOpen ? '-rotate-45 translate-y-0' : 'translate-y-1.5'
+                }`}
+              />
+            </span>
           </button>
         </div>
       </div>
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#080B14]/98 border-b border-white/10 px-4 py-4 space-y-2 backdrop-blur-xl">
+        <div className="lg:hidden mobile-drawer-enter bg-[#080B14]/98 border-b border-white/10 px-4 py-4 space-y-2 backdrop-blur-xl shadow-2xl">
           <div className="grid grid-cols-2 gap-2">
             {[
               { id: 'home' as AppPage, label: 'Home' },
@@ -104,7 +128,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               { id: 'leaderboard' as AppPage, label: 'Leaderboard' },
               { id: 'rules' as AppPage, label: 'Rulebook' },
               { id: 'support' as AppPage, label: 'Contact & Support' },
-              { id: 'admin' as AppPage, label: 'Admin Login' },
             ].map((item) => (
               <button
                 key={item.id}
@@ -124,14 +147,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={() => handleLink('home', 'prizes-section')}
-              className="py-2 hover:text-white"
+              className="btn-ghost px-2 py-2 rounded-lg min-h-[44px]"
             >
-              Prize Breakdown
+              Prizes
             </button>
             <button
               type="button"
               onClick={() => handleLink('admin')}
-              className="py-2 text-[#A78BFA] hover:text-white font-semibold"
+              className="btn-ghost px-2 py-2 rounded-lg text-[#A78BFA] hover:text-white font-semibold min-h-[44px]"
             >
               Admin Portal
             </button>

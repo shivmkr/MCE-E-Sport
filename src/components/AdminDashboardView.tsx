@@ -2,28 +2,24 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
+  Check,
   CheckCircle2,
   ClipboardList,
-  CreditCard,
   Download,
-  Eye,
   Gamepad2,
   LogOut,
   Plus,
-  QrCode,
   Settings,
   Shield,
   Trash2,
   Trophy,
-  Upload,
   Users,
   X,
-  XCircle,
 } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
+import { ButtonSpinner } from './MotionPrimitives';
 import {
   AdminOverviewStats,
-  AdminPaymentRecord,
   AdminPayoutRecord,
   AdminResultRecord,
   AdminTeamRecord,
@@ -36,11 +32,7 @@ import {
   ScoringRule,
   SupportMessageRecord,
 } from '../types';
-import {
-  formatINR,
-  formatPaymentStatusLabel,
-  formatRegistrationStatusLabel,
-} from '../utils/api';
+import { formatRegistrationStatusLabel } from '../utils/api';
 import {
   auth,
   isAuthorizedAdminUser,
@@ -53,11 +45,8 @@ import {
   adminCreateMatch,
   adminDeleteGame,
   adminDeleteMatch,
-  adminFetchPaymentScreenshot,
   adminRecordMatchScore,
-  adminRejectPayment,
   adminRejectRegistration,
-  adminResetPaymentQr,
   adminSaveGameConfig,
   adminSavePayout,
   adminSaveSettings,
@@ -65,8 +54,6 @@ import {
   adminToggleSupportStatus,
   adminUpdateMatchStatus,
   adminUpdateTeamGroupOrStatus,
-  adminUploadPaymentQr,
-  adminVerifyPayment,
   ensureAdminSeeded,
   exportTeamsToCsv,
   loadAdminDashboardBundle,
@@ -81,7 +68,6 @@ interface AdminDashboardViewProps {
 type AdminTab =
   | 'overview'
   | 'registrations'
-  | 'payments'
   | 'teams'
   | 'matches'
   | 'scoring'
@@ -120,7 +106,7 @@ const createEmptyGameEditor = (): GameEditorState => ({
   shortCode: '',
   subtitle: '',
   teamSize: 4,
-  entryFee: 99,
+  entryFee: 0,
   maxTeams: 48,
   uidLabel: 'In-Game ID',
   uidPattern: '^[A-Za-z0-9_#-]{3,30}$',
@@ -155,7 +141,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [stats, setStats] = useState<AdminOverviewStats | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [teams, setTeams] = useState<AdminTeamRecord[]>([]);
-  const [payments, setPayments] = useState<AdminPaymentRecord[]>([]);
   const [matches, setMatches] = useState<MatchScheduleItem[]>([]);
   const [results, setResults] = useState<AdminResultRecord[]>([]);
   const [payouts, setPayouts] = useState<AdminPayoutRecord[]>([]);
@@ -169,20 +154,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [gameEditor, setGameEditor] = useState<GameEditorState>(createEmptyGameEditor);
   const [savingGame, setSavingGame] = useState(false);
 
-  // Payment QR upload state
-  const [qrFile, setQrFile] = useState<File | null>(null);
-  const [qrBusy, setQrBusy] = useState(false);
-  const [qrPreviewErr, setQrPreviewErr] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsSavedFlash, setSettingsSavedFlash] = useState(false);
 
   // Module 1 filters & detail modal
   const [regSearch, setRegSearch] = useState('');
   const [regGameFilter, setRegGameFilter] = useState<'all' | GameKey>('all');
-  const [regPayFilter, setRegPayFilter] = useState('all');
   const [selectedTeamModal, setSelectedTeamModal] = useState<AdminTeamRecord | null>(null);
-
-  // Module 2 screenshot preview modal
-  const [screenshotModalUrl, setScreenshotModalUrl] = useState<string | null>(null);
-  const [paymentNotes, setPaymentNotes] = useState<Record<number, string>>({});
 
   // Module 3 team editing drafts
   const [teamDrafts, setTeamDrafts] = useState<Record<number, { groupId: string; matchIdLabel: string }>>({});
@@ -193,7 +171,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     matchNumber: 1,
     groupId: 'Group A',
     participatingTeamsText: '',
-    matchDate: '2026-12-17',
+    matchDate: '2026-12-18',
     matchTime: '14:00',
     instructions: '',
     status: 'upcoming' as MatchScheduleItem['status'],
@@ -244,13 +222,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       setStats(bundle.stats);
       setAuditLogs(bundle.auditLogs);
       setTeams(bundle.teams);
-      setPayments(bundle.payments);
       setMatches(bundle.matches);
       setResults(bundle.results);
       setPayouts(bundle.payouts);
       setAdminSettings(bundle.adminSettings);
       setGames(bundle.games);
-      setQrPreviewErr(false);
       setScoringRules(bundle.scoringRules);
       setSupportMessages(bundle.supportMessages);
 
@@ -353,15 +329,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setAdminUser(null);
   };
 
-  const handleViewScreenshot = async (registrationId: string) => {
-    try {
-      const dataUrl = await adminFetchPaymentScreenshot(registrationId);
-      setScreenshotModalUrl(dataUrl);
-    } catch (err: any) {
-      showToast('err', extractErrMsg(err, 'Unable to load payment screenshot'));
-    }
-  };
-
   const handleExportCsv = (gameFilter: 'all' | GameKey = 'all') => {
     try {
       exportTeamsToCsv(teams, gameFilter);
@@ -375,8 +342,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   // ==========================================
   if (!authReady) {
     return (
-      <div className="max-w-md mx-auto px-4 py-16 text-center text-sm text-[#9CA3AF]">
-        Checking organizer authentication...
+      <div className="max-w-md mx-auto px-4 py-14 space-y-4" aria-busy="true" aria-label="Checking authentication">
+        <div className="bg-esports-card rounded-2xl p-6 sm:p-8 space-y-4 border border-white/10">
+          <div className="h-4 w-44 rounded skeleton-shimmer" />
+          <div className="h-8 w-64 rounded skeleton-shimmer" />
+          <div className="h-12 w-full rounded-lg skeleton-shimmer" />
+          <div className="h-11 w-full rounded-lg skeleton-shimmer" />
+        </div>
       </div>
     );
   }
@@ -394,14 +366,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               Admin Dashboard Sign In
             </h1>
             <p className="text-xs text-[#9CA3AF] leading-relaxed">
-              Sign in with the verified Super Admin Google account ({SUPER_ADMIN_EMAIL}) to verify
-              ₹99 payments, approve squads, update tournament settings/QR codes, add games, and
-              export records permanently stored in Firebase.
+              Sign in with the verified Super Admin Google account ({SUPER_ADMIN_EMAIL}) to approve
+              squads, update tournament settings, add games, and export records permanently stored
+              in Firebase.
             </p>
           </div>
 
           {authError && (
-            <div className="p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-start gap-2">
+            <div
+              key={authError}
+              role="alert"
+              className="animate-error-shake p-3 rounded-lg bg-[#EF4444]/10 border border-[#EF4444]/40 text-xs text-[#EF4444] flex items-start gap-2"
+            >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{authError}</span>
             </div>
@@ -411,10 +387,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             type="button"
             onClick={handleGoogleSignIn}
             disabled={authLoading}
-            className="btn-esports-primary w-full py-3.5 px-5 rounded-lg text-sm font-semibold min-h-[46px] flex items-center justify-center gap-2.5 disabled:opacity-60"
+            data-loading={authLoading ? 'true' : undefined}
+            className="btn-esports-primary w-full py-3.5 px-5 rounded-lg text-sm font-semibold min-h-[46px]"
           >
-            <Shield className="w-4 h-4" />
-            <span>{authLoading ? 'Opening Google Sign-In...' : 'Sign In with Google (Super Admin)'}</span>
+            <ButtonSpinner loading={authLoading}>
+              <Shield className="w-4 h-4" />
+              <span>Sign In with Google (Super Admin)</span>
+            </ButtonSpinner>
           </button>
 
           <div className="pt-2 border-t border-white/10 text-[11px] text-[#9CA3AF] space-y-1">
@@ -429,7 +408,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   // Filtered registrations for Module 1
   const filteredTeams = teams.filter((t) => {
     if (regGameFilter !== 'all' && t.game !== regGameFilter) return false;
-    if (regPayFilter !== 'all' && t.paymentStatus !== regPayFilter) return false;
     if (regSearch.trim()) {
       const q = regSearch.trim().toLowerCase();
       return (
@@ -454,17 +432,16 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const sidebarItems: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Overview', icon: <Shield className="w-4 h-4" /> },
     { id: 'registrations', label: 'Registrations', icon: <ClipboardList className="w-4 h-4" /> },
-    { id: 'payments', label: 'Payments', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'teams', label: 'Teams & Groups', icon: <Users className="w-4 h-4" /> },
     { id: 'matches', label: 'Match Schedule', icon: <Calendar className="w-4 h-4" /> },
     { id: 'scoring', label: 'Scoring', icon: <Trophy className="w-4 h-4" /> },
-    { id: 'prizes', label: 'Prizes & Payouts', icon: <Trophy className="w-4 h-4" /> },
+    { id: 'prizes', label: 'Top Teams', icon: <Trophy className="w-4 h-4" /> },
     { id: 'games', label: 'Games & Forms', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'settings', label: 'Settings & Logs', icon: <Settings className="w-4 h-4" /> },
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="admin-workspace max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="flex flex-col lg:flex-row gap-8 items-start">
         {/* Admin Sidebar */}
         <aside className="w-full lg:w-64 shrink-0 bg-esports-card rounded-2xl p-4 space-y-4">
@@ -508,7 +485,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <div className="flex-1 w-full min-w-0 space-y-6">
           {toast && (
             <div
-              className={`p-4 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+              key={toast.text}
+              role="status"
+              aria-live="polite"
+              className={`toast-slide-in p-4 rounded-xl border text-xs font-medium flex items-center gap-2 ${
                 toast.type === 'ok'
                   ? 'bg-[#22C55E]/10 border-[#22C55E]/40 text-[#22C55E]'
                   : 'bg-[#EF4444]/10 border-[#EF4444]/40 text-[#EF4444]'
@@ -520,6 +500,32 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <AlertCircle className="w-4 h-4 shrink-0" />
               )}
               <span>{toast.text}</span>
+              <span
+                key={`bar-${toast.text}`}
+                aria-hidden="true"
+                className={`toast-countdown-bar ${
+                  toast.type === 'ok' ? 'bg-[#22C55E]' : 'bg-[#EF4444]'
+                }`}
+              />
+            </div>
+          )}
+
+          {/* INITIAL LOADING SKELETON */}
+          {activeTab === 'overview' && !stats && (
+            <div className="space-y-6" aria-busy="true" aria-label="Loading admin overview">
+              <div className="flex items-center justify-between gap-3">
+                <div className="h-9 w-64 rounded-lg skeleton-shimmer" />
+                <div className="h-11 w-44 rounded-lg skeleton-shimmer" />
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div
+                    key={n}
+                    className="h-24 rounded-xl border border-white/10 skeleton-shimmer"
+                  />
+                ))}
+              </div>
+              <div className="h-56 rounded-2xl border border-white/10 skeleton-shimmer" />
             </div>
           )}
 
@@ -548,9 +554,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         showToast('err', extractErrMsg(err, 'Failed to update registration status'));
                       }
                     }}
-                    className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[40px] ${
+                    className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[44px] ${
                       adminSettings.registrationStatus === 'open'
-                        ? 'bg-[#EF4444]/20 border border-[#EF4444]/50 text-[#EF4444]'
+                        ? 'btn-danger'
                         : 'btn-esports-primary'
                     }`}
                   >
@@ -573,12 +579,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         { label: 'Free Fire Squads', val: stats.freefireRegistrations },
                         { label: 'BGMI Squads', val: stats.bgmiRegistrations },
                       ]),
-                  { label: 'Pending Payments', val: stats.pendingPayments },
-                  { label: 'Verified Payments', val: stats.verifiedPayments },
+                  {
+                    label: 'Pending Approval',
+                    val: teams.filter((t) => t.registrationStatus === 'pending_approval').length,
+                  },
                   { label: 'Approved Teams', val: stats.approvedTeams },
                   { label: 'Rejected / Disqualified', val: stats.rejectedRegistrations },
-                  { label: 'Total Collected (Verified)', val: formatINR(stats.totalCollectedAmount) },
-                  { label: 'Allocated Prize Pool', val: formatINR(stats.prizePoolAllocation) },
                 ].map((k) => (
                   <div key={k.label} className="bg-esports-card hover-shift rounded-xl p-4 space-y-1">
                     <span className="text-xs text-[#9CA3AF] block">{k.label}</span>
@@ -628,18 +634,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="text"
                   value={regSearch}
                   onChange={(e) => setRegSearch(e.target.value)}
                   placeholder="Search ID, team, captain, college..."
-                  className="px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-xs text-white focus:outline-none focus:border-[#8B5CF6] min-h-[42px]"
+                  className="input-esports px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-xs text-white min-h-[44px]"
                 />
                 <select
                   value={regGameFilter}
                   onChange={(e) => setRegGameFilter(e.target.value as any)}
-                  className="px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-xs text-white min-h-[42px]"
+                  className="input-esports px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-xs text-white min-h-[44px]"
                 >
                   <option value="all">All Games</option>
                   {games.map((g) => (
@@ -647,17 +653,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       {g.name}
                     </option>
                   ))}
-                </select>
-                <select
-                  value={regPayFilter}
-                  onChange={(e) => setRegPayFilter(e.target.value)}
-                  className="px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-xs text-white min-h-[42px]"
-                >
-                  <option value="all">All Payment Statuses</option>
-                  <option value="awaiting_payment">Awaiting Payment</option>
-                  <option value="under_verification">Under Verification</option>
-                  <option value="payment_verified">Payment Verified</option>
-                  <option value="payment_rejected">Payment Rejected</option>
                 </select>
               </div>
 
@@ -673,14 +668,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         <th className="py-3 px-4">ID</th>
                         <th className="py-3 px-4">Team &amp; Captain</th>
                         <th className="py-3 px-4">Game</th>
-                        <th className="py-3 px-4">Payment</th>
                         <th className="py-3 px-4">Approval</th>
                         <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/10">
                       {filteredTeams.map((t) => (
-                        <tr key={t.id} className="hover:bg-white/[0.02]">
+                        <tr key={t.id} className="esports-table-row">
                           <td className="py-3 px-4 font-mono font-bold text-[#A78BFA]">
                             {t.registrationId}
                           </td>
@@ -701,19 +695,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           <td className="py-3 px-4">
                             <span
                               className={
-                                t.paymentStatus === 'payment_verified'
-                                  ? 'text-[#22C55E] font-semibold'
-                                  : t.paymentStatus === 'payment_rejected'
-                                  ? 'text-[#EF4444]'
-                                  : 'text-[#9CA3AF]'
-                              }
-                            >
-                              {formatPaymentStatusLabel(t.paymentStatus)}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4">
-                            <span
-                              className={
                                 t.registrationStatus === 'approved'
                                   ? 'text-[#22C55E] font-semibold'
                                   : t.registrationStatus === 'rejected' ||
@@ -729,7 +710,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedTeamModal(t)}
-                              className="btn-glass px-2.5 py-1.5 rounded-lg text-white"
+                              className="btn-glass px-3 py-1.5 rounded-lg text-white !min-h-[38px]"
                             >
                               Details
                             </button>
@@ -746,7 +727,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                     showToast('err', extractErrMsg(err, 'Failed to approve team'));
                                   }
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#22C55E]/20 border border-[#22C55E]/40 text-[#22C55E] font-semibold"
+                                className="btn-success px-3 py-1.5 rounded-lg font-semibold !min-h-[38px]"
                               >
                                 Approve
                               </button>
@@ -767,7 +748,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                     showToast('err', extractErrMsg(err, 'Failed to reject team'));
                                   }
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444]"
+                                className="btn-danger px-3 py-1.5 rounded-lg font-semibold !min-h-[38px]"
                               >
                                 Reject
                               </button>
@@ -777,122 +758,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       ))}
                     </tbody>
                   </table>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* MODULE 2: PAYMENT VERIFICATION */}
-          {activeTab === 'payments' && (
-            <div className="space-y-5">
-              <h1 className="font-display text-3xl font-bold text-white">
-                Payment Verification Queue
-              </h1>
-              {payments.length === 0 ? (
-                <div className="bg-esports-card rounded-xl p-8 text-center text-sm text-[#9CA3AF]">
-                  No payment submissions received yet.
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {payments.map((p) => (
-                    <div key={p.id} className="bg-esports-card rounded-2xl p-5 space-y-4">
-                      <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2 text-xs">
-                            <span className="font-mono font-bold text-[#A78BFA]">
-                              {p.registrationId}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="uppercase text-white font-semibold">{p.game}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono text-[#22C55E]">₹{p.amount}</span>
-                          </div>
-                          <h3 className="text-base font-semibold text-white">{p.teamName}</h3>
-                          <p className="text-xs text-[#9CA3AF]">
-                            UTR / Reference:{' '}
-                            <span className="font-mono text-white">{p.transactionId}</span> · Paid:{' '}
-                            <span className="font-mono">{p.paymentDate}</span>
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {p.hasScreenshot && (
-                            <button
-                              type="button"
-                              onClick={() => handleViewScreenshot(p.registrationId)}
-                              className="btn-glass px-3 py-2 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#A78BFA]" />
-                              <span>View Screenshot</span>
-                            </button>
-                          )}
-                          <span
-                            className={`text-xs font-semibold px-2.5 py-1 rounded ${
-                              p.status === 'payment_verified'
-                                ? 'text-[#22C55E]'
-                                : p.status === 'payment_rejected'
-                                ? 'text-[#EF4444]'
-                                : 'text-[#A78BFA]'
-                            }`}
-                          >
-                            {formatPaymentStatusLabel(p.status)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-white/10">
-                        <input
-                          type="text"
-                          value={paymentNotes[p.id] ?? p.adminNote ?? ''}
-                          onChange={(e) =>
-                            setPaymentNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
-                          }
-                          placeholder="Verification note (e.g. Confirmed in UPI statement)"
-                          className="flex-1 px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-xs text-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await adminVerifyPayment(
-                                p.registrationId,
-                                paymentNotes[p.id] || 'Verified against bank statement'
-                              );
-                              await loadAllAdminData();
-                              onSettingsUpdated();
-                              showToast('ok', `Verified payment ${p.transactionId}`);
-                            } catch (err: any) {
-                              showToast('err', extractErrMsg(err, 'Failed to verify payment'));
-                            }
-                          }}
-                          className="px-4 py-2 rounded-lg bg-[#22C55E] text-[#080B14] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[38px]"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>Verify Payment</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await adminRejectPayment(
-                                p.registrationId,
-                                paymentNotes[p.id] || 'Reference not found in statement'
-                              );
-                              await loadAllAdminData();
-                              onSettingsUpdated();
-                              showToast('ok', `Rejected payment ${p.transactionId}`);
-                            } catch (err: any) {
-                              showToast('err', extractErrMsg(err, 'Failed to reject payment'));
-                            }
-                          }}
-                          className="px-4 py-2 rounded-lg bg-[#EF4444]/20 border border-[#EF4444]/50 text-[#EF4444] font-semibold text-xs inline-flex items-center justify-center gap-1.5 min-h-[38px]"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          <span>Reject</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
                 </div>
               )}
             </div>
@@ -908,7 +773,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleExportCsv('all')}
-                  className="px-4 py-2 rounded-lg bg-[#161E30] border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-2 min-h-[40px]"
+                  className="btn-glass px-4 py-2 rounded-lg text-xs font-semibold text-white"
                 >
                   <Download className="w-4 h-4 text-[#A78BFA]" />
                   <span>Export All CSV</span>
@@ -917,14 +782,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
               {approvedTeamsOnly.length === 0 ? (
                 <div className="bg-esports-card rounded-xl p-8 text-center text-sm text-[#9CA3AF]">
-                  No approved teams yet. Verify payments and approve squads in Registrations first.
+                  No approved teams yet. Approve squads in Registrations first.
                 </div>
               ) : (
                 <div className="space-y-3">
                   {approvedTeamsOnly.map((t) => (
                     <div
                       key={t.id}
-                      className="bg-esports-card rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      className="bg-esports-card hover-shift rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                     >
                       <div className="space-y-1">
                         <div className="text-xs font-mono text-[#A78BFA]">
@@ -947,7 +812,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             }))
                           }
                           placeholder="Group (e.g. Group A)"
-                          className="w-32 px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-xs text-white"
+                          className="input-esports w-32 px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-xs text-white min-h-[40px]"
                         />
                         <input
                           type="text"
@@ -959,7 +824,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             }))
                           }
                           placeholder="Match ID"
-                          className="w-28 px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-xs font-mono text-white"
+                          className="input-esports w-28 px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-xs font-mono text-white min-h-[40px]"
                         />
                         <button
                           type="button"
@@ -975,7 +840,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               showToast('err', extractErrMsg(err, 'Failed to update team group'));
                             }
                           }}
-                          className="px-3 py-2 rounded-lg bg-[#8B5CF6] text-white text-xs font-semibold"
+                          className="btn-esports-primary px-3.5 py-2 rounded-lg text-xs font-semibold !min-h-[40px]"
                         >
                           Save Group
                         </button>
@@ -993,7 +858,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               showToast('err', extractErrMsg(err, 'Failed to disqualify team'));
                             }
                           }}
-                          className="px-3 py-2 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444] text-xs font-semibold"
+                          className="btn-danger px-3.5 py-2 rounded-lg text-xs font-semibold !min-h-[40px]"
                         >
                           Disqualify
                         </button>
@@ -1157,7 +1022,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             showToast('err', extractErrMsg(err, 'Failed to delete match'));
                           }
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#EF4444]/15 text-[#EF4444]"
+                        aria-label={`Delete match ${m.matchNumber}`}
+                        className="btn-danger px-3 py-1.5 rounded-lg text-xs font-semibold !min-h-[38px]"
                       >
                         Delete
                       </button>
@@ -1279,7 +1145,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-white/10">
                     {results.map((r) => (
-                      <tr key={r.id}>
+                      <tr key={r.id} className="esports-table-row">
                         <td className="py-3 px-4 font-mono">
                           {r.game.toUpperCase()} M#{r.matchNumber}
                         </td>
@@ -1301,14 +1167,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           )}
 
-          {/* MODULE 6: PRIZE & PAYOUT MANAGEMENT */}
+          {/* MODULE 6: TOP TEAMS & PRIZES */}
           {activeTab === 'prizes' && (
             <div className="space-y-6">
               <h1 className="font-display text-3xl font-bold text-white">
-                Prize &amp; Payout Management
+                Top Teams &amp; Prizes
               </h1>
               <p className="text-xs text-[#9CA3AF]">
-                Official prize distribution per game: 1st Place wins 40% of total collection, 2nd Place wins 20%, and 3rd, 4th &amp; 5th places receive their ₹99 registration fee back.
+                Select top-performing teams per game to highlight on the homepage. Top teams win exciting prizes.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -1323,7 +1189,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             {p.game}
                           </span>
                           <h2 className="font-display text-xl font-bold text-white">
-                            {p.position === 'winner' ? '1st Place (Winner)' : '2nd Place (Runner-up)'}
+                            Top Team
                           </h2>
                         </div>
                         <span
@@ -1331,7 +1197,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             p.status === 'confirmed_paid' ? 'text-[#22C55E]' : 'text-[#9CA3AF]'
                           }`}
                         >
-                          {p.status === 'confirmed_paid' ? 'Confirmed Paid' : 'Pending Payout'}
+                          {p.status === 'confirmed_paid' ? 'Awarded' : 'Pending'}
                         </span>
                       </div>
 
@@ -1346,7 +1212,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           }
                           className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
                         >
-                          <option value="">Select Winning Team...</option>
+                          <option value="">Select Top Team...</option>
                           {approvedTeamsOnly
                             .filter((t) => t.game === p.game)
                             .map((t) => (
@@ -1356,20 +1222,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             ))}
                         </select>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="number"
-                            min={0}
-                            value={d.prizeAmount}
-                            onChange={(e) =>
-                              setPayoutDrafts((prev) => ({
-                                ...prev,
-                                [p.id]: { ...prev[p.id], prizeAmount: Number(e.target.value) },
-                              }))
-                            }
-                            placeholder="Amount ₹"
-                            className="px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
-                          />
+                        <label className="block space-y-1">
+                          <span className="text-[#9CA3AF]">Award Date (Optional)</span>
                           <input
                             type="date"
                             value={d.paymentDate}
@@ -1379,22 +1233,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 [p.id]: { ...prev[p.id], paymentDate: e.target.value },
                               }))
                             }
-                            className="px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
+                            className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
                           />
-                        </div>
-
-                        <input
-                          type="text"
-                          value={d.paymentReference}
-                          onChange={(e) =>
-                            setPayoutDrafts((prev) => ({
-                              ...prev,
-                              [p.id]: { ...prev[p.id], paymentReference: e.target.value },
-                            }))
-                          }
-                          placeholder="Payout UTR / Receipt Reference"
-                          className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
-                        />
+                        </label>
 
                         <select
                           value={d.status}
@@ -1406,8 +1247,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                           }
                           className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
                         >
-                          <option value="pending">Pending Verification</option>
-                          <option value="confirmed_paid">Confirmed Paid</option>
+                          <option value="pending">Pending</option>
+                          <option value="confirmed_paid">Awarded</option>
                         </select>
 
                         <button
@@ -1416,17 +1257,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             try {
                               const selectedTeam =
                                 approvedTeamsOnly.find((t) => String(t.id) === d.teamId) || null;
-                              await adminSavePayout(p, d, selectedTeam);
+                              await adminSavePayout(
+                                p,
+                                { ...d, prizeAmount: 0, paymentReference: '' },
+                                selectedTeam
+                              );
                               await loadAllAdminData();
                               onSettingsUpdated();
-                              showToast('ok', 'Payout record updated.');
+                              showToast('ok', 'Top team record updated.');
                             } catch (err: any) {
-                              showToast('err', extractErrMsg(err, 'Failed to update payout'));
+                              showToast('err', extractErrMsg(err, 'Failed to update top team'));
                             }
                           }}
                           className="btn-esports-primary w-full py-2.5 rounded-lg font-semibold"
                         >
-                          Save Payout Record
+                          Save Top Team
                         </button>
                       </div>
                     </div>
@@ -1490,7 +1335,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         </h3>
                         {g.subtitle && <p className="text-[#9CA3AF]">{g.subtitle}</p>}
                       </div>
-                      <span className="font-mono text-white font-semibold">₹{g.entryFee}</span>
+                      <span className="font-mono text-[#22C55E] font-semibold">Free Entry</span>
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 py-2 border-y border-white/10 text-[#9CA3AF]">
@@ -1516,7 +1361,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             shortCode: g.shortCode,
                             subtitle: g.subtitle || '',
                             teamSize: g.teamSize,
-                            entryFee: g.entryFee,
+                            entryFee: 0,
                             maxTeams: g.maxTeams,
                             uidLabel: g.uidLabel,
                             uidPattern: g.uidPattern,
@@ -1553,7 +1398,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             showToast('err', extractErrMsg(err, 'Failed to update game'));
                           }
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#111827] border border-white/10 text-[#9CA3AF] hover:text-white font-semibold"
+                        className="btn-glass px-3 py-1.5 rounded-lg text-[#9CA3AF] hover:text-white font-semibold !min-h-[38px]"
                       >
                         {g.isActive ? 'Hide Game' : 'Activate Game'}
                       </button>
@@ -1574,7 +1419,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             showToast('err', extractErrMsg(err, 'Could not delete game'));
                           }
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#EF4444]/15 text-[#EF4444] font-semibold ml-auto"
+                        className="btn-danger px-3 py-1.5 rounded-lg font-semibold ml-auto !min-h-[38px]"
                       >
                         Delete
                       </button>
@@ -1620,7 +1465,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       shortCode: gameEditor.shortCode.trim().toUpperCase(),
                       subtitle: gameEditor.subtitle.trim(),
                       teamSize: Number(gameEditor.teamSize),
-                      entryFee: Number(gameEditor.entryFee),
+                      entryFee: 0,
                       maxTeams: Number(gameEditor.maxTeams),
                       uidLabel: gameEditor.uidLabel.trim(),
                       uidPattern: gameEditor.uidPattern.trim(),
@@ -1774,20 +1619,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </label>
 
                   <label className="space-y-1">
-                    <span className="text-[#9CA3AF]">Entry Fee per Team (₹) *</span>
-                    <input
-                      type="number"
-                      required
-                      min={0}
-                      value={gameEditor.entryFee}
-                      onChange={(e) =>
-                        setGameEditor((p) => ({ ...p, entryFee: Number(e.target.value) }))
-                      }
-                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
                     <span className="text-[#9CA3AF]">Max Teams Capacity *</span>
                     <input
                       type="number"
@@ -1906,7 +1737,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                   {gameEditor.customFields.length === 0 ? (
                     <div className="p-4 rounded-xl bg-[#111827] border border-white/10 text-[#9CA3AF]">
-                      No extra custom fields added yet. Standard team, college, roll number, player roster, and QR payment fields are always included automatically.
+                      No extra custom fields added yet. Standard team, college, roll number, and player roster fields are always included automatically.
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -1990,10 +1821,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                     customFields: p.customFields.filter((_, i) => i !== idx),
                                   }))
                                 }
-                                className="p-2 rounded-lg bg-[#EF4444]/15 text-[#EF4444]"
+                                aria-label="Remove custom form field"
+                                className="btn-icon !bg-[#EF4444]/15 !border-[#EF4444]/40 !text-[#EF4444] hover:!bg-[#EF4444]/25"
                                 title="Remove field"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
                           </div>
@@ -2045,19 +1877,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingGame}
+                  data-loading={savingGame ? 'true' : undefined}
                   className="btn-esports-primary px-6 py-3 rounded-lg font-semibold"
                 >
-                  {savingGame
-                    ? 'Saving Game...'
-                    : editingGameSlug
-                    ? 'Save Game & Custom Form Changes'
-                    : 'Create Game & Publish Form'}
+                  <ButtonSpinner loading={savingGame}>
+                    {editingGameSlug
+                      ? 'Save Game & Custom Form Changes'
+                      : 'Create Game & Publish Form'}
+                  </ButtonSpinner>
                 </button>
               </form>
             </div>
           )}
 
-          {/* MODULE 8: SETTINGS, QR CODE, RULES & SUPPORT MESSAGES */}
+          {/* MODULE 8: SETTINGS, RULES & SUPPORT MESSAGES */}
           {activeTab === 'settings' && adminSettings && (
             <div className="space-y-8">
               <h1 className="font-display text-3xl font-bold text-white">
@@ -2067,14 +1900,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
+                  setSavingSettings(true);
                   try {
                     const { qrImageUrl: _unusedQrUrl, ...cleanSettings } = adminSettings;
-                    await adminSaveSettings(cleanSettings);
+                    await adminSaveSettings({ ...cleanSettings, entryFee: 0 });
                     await loadAllAdminData();
                     onSettingsUpdated();
+                    setSettingsSavedFlash(true);
+                    setTimeout(() => setSettingsSavedFlash(false), 1200);
                     showToast('ok', 'Tournament settings saved permanently.');
                   } catch (err: any) {
                     showToast('err', extractErrMsg(err, 'Unable to save tournament settings'));
+                  } finally {
+                    setSavingSettings(false);
                   }
                 }}
                 className="bg-esports-card rounded-2xl p-6 space-y-5 text-xs"
@@ -2104,19 +1942,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       <option value="closed">Closed (Pending Clearance)</option>
                       <option value="open">Open for Squads</option>
                     </select>
-                  </label>
-
-                  <label className="space-y-1">
-                    <span className="text-[#9CA3AF]">Default Entry Fee per Team (₹)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={adminSettings.entryFee}
-                      onChange={(e) =>
-                        setAdminSettings((s: any) => ({ ...s, entryFee: Number(e.target.value) }))
-                      }
-                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
-                    />
                   </label>
 
                   <label className="space-y-1">
@@ -2166,19 +1991,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </label>
 
                   <label className="space-y-1">
-                    <span className="text-[#9CA3AF]">Payment Deadline Label</span>
-                    <input
-                      type="text"
-                      value={adminSettings.paymentDeadline || ''}
-                      onChange={(e) =>
-                        setAdminSettings((s: any) => ({ ...s, paymentDeadline: e.target.value }))
-                      }
-                      placeholder="e.g. 16 Dec 2026, 11:59 PM"
-                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
-                    />
-                  </label>
-
-                  <label className="space-y-1">
                     <span className="text-[#9CA3AF]">Default Capacity (Teams per Game)</span>
                     <input
                       type="number"
@@ -2188,119 +2000,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         setAdminSettings((s: any) => ({ ...s, maxTeamsPerGame: Number(e.target.value) }))
                       }
                       className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
-                    />
-                  </label>
-                </div>
-
-                {/* Prize Config */}
-                <div className="pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-xl bg-[#111827] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-white">Free Fire Prize Pool</span>
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={adminSettings.ffPrizeConfirmed}
-                          onChange={(e) =>
-                            setAdminSettings((s: any) => ({
-                              ...s,
-                              ffPrizeConfirmed: e.target.checked,
-                            }))
-                          }
-                        />
-                        <span>Confirmed</span>
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        value={adminSettings.ffFirstPrize}
-                        onChange={(e) =>
-                          setAdminSettings((s: any) => ({ ...s, ffFirstPrize: Number(e.target.value) }))
-                        }
-                        placeholder="1st Prize ₹"
-                        className="px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 font-mono text-white"
-                      />
-                      <input
-                        type="number"
-                        value={adminSettings.ffRunnerPrize}
-                        onChange={(e) =>
-                          setAdminSettings((s: any) => ({ ...s, ffRunnerPrize: Number(e.target.value) }))
-                        }
-                        placeholder="Runner-up ₹"
-                        className="px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 font-mono text-white"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-[#111827] space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-white">BGMI Prize Pool</span>
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={adminSettings.bgmiPrizeConfirmed}
-                          onChange={(e) =>
-                            setAdminSettings((s: any) => ({
-                              ...s,
-                              bgmiPrizeConfirmed: e.target.checked,
-                            }))
-                          }
-                        />
-                        <span>Confirmed</span>
-                      </label>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        value={adminSettings.bgmiFirstPrize}
-                        onChange={(e) =>
-                          setAdminSettings((s: any) => ({
-                            ...s,
-                            bgmiFirstPrize: Number(e.target.value),
-                          }))
-                        }
-                        placeholder="1st Prize ₹"
-                        className="px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 font-mono text-white"
-                      />
-                      <input
-                        type="number"
-                        value={adminSettings.bgmiRunnerPrize}
-                        onChange={(e) =>
-                          setAdminSettings((s: any) => ({
-                            ...s,
-                            bgmiRunnerPrize: Number(e.target.value),
-                          }))
-                        }
-                        placeholder="Runner-up ₹"
-                        className="px-3 py-2 rounded-lg bg-[#080B14] border border-white/10 font-mono text-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Payment & Announcement */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                  <label className="space-y-1">
-                    <span className="text-[#9CA3AF]">Approved Payment UPI / Account</span>
-                    <input
-                      type="text"
-                      value={adminSettings.paymentUpiId}
-                      onChange={(e) =>
-                        setAdminSettings((s: any) => ({ ...s, paymentUpiId: e.target.value }))
-                      }
-                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 font-mono text-white"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[#9CA3AF]">Account Holder Name</span>
-                    <input
-                      type="text"
-                      value={adminSettings.paymentAccountName}
-                      onChange={(e) =>
-                        setAdminSettings((s: any) => ({ ...s, paymentAccountName: e.target.value }))
-                      }
-                      className="w-full px-3 py-2 rounded-lg bg-[#111827] border border-white/10 text-white"
                     />
                   </label>
                 </div>
@@ -2317,110 +2016,26 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   />
                 </label>
 
-                <button type="submit" className="btn-esports-primary px-6 py-3 rounded-lg font-semibold">
-                  Save &amp; Publish Settings
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  data-loading={savingSettings ? 'true' : undefined}
+                  className={`btn-esports-primary px-6 py-3 rounded-lg font-semibold ${
+                    settingsSavedFlash ? 'btn-is-success' : ''
+                  }`}
+                >
+                  <ButtonSpinner loading={savingSettings}>
+                    {settingsSavedFlash ? (
+                      <>
+                        <Check className="w-4 h-4 badge-pop-in" />
+                        <span>Settings Published!</span>
+                      </>
+                    ) : (
+                      <span>Save &amp; Publish Settings</span>
+                    )}
+                  </ButtonSpinner>
                 </button>
               </form>
-
-              {/* Payment QR Code Manager */}
-              <div className="bg-esports-card rounded-2xl p-6 space-y-4 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-display text-xl font-bold text-white inline-flex items-center gap-2">
-                      <QrCode className="w-5 h-5 text-[#A78BFA]" />
-                      <span>Payment Receiving QR Code</span>
-                    </h2>
-                    <p className="text-[#9CA3AF] mt-0.5">
-                      Upload your UPI QR image (PNG, JPEG, or WebP up to 2 MB). All new registrations immediately show this QR until you change or reset it.
-                    </p>
-                  </div>
-                  <span
-                    className={`px-2.5 py-1 rounded font-semibold ${
-                      adminSettings.hasCustomQr
-                        ? 'bg-[#22C55E]/15 text-[#22C55E]'
-                        : 'bg-[#8B5CF6]/15 text-[#A78BFA]'
-                    }`}
-                  >
-                    {adminSettings.hasCustomQr ? 'Custom QR Active' : 'Built-in Demo QR Active'}
-                  </span>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 p-4 rounded-xl bg-[#111827] border border-white/10">
-                  {adminSettings.hasCustomQr && adminSettings.qrImageUrl && !qrPreviewErr ? (
-                    <img
-                      src={adminSettings.qrImageUrl}
-                      alt="Active Custom Payment QR"
-                      onError={() => setQrPreviewErr(true)}
-                      className="w-32 h-32 rounded-xl bg-white p-1.5 object-contain shrink-0 border border-white/20"
-                    />
-                  ) : (
-                    <div className="w-32 h-32 rounded-xl bg-[#080B14] border border-dashed border-white/20 flex flex-col items-center justify-center text-center p-2 shrink-0 text-[#9CA3AF]">
-                      <QrCode className="w-8 h-8 text-[#A78BFA] mb-1" />
-                      <span>Demo QR Shown Publicly</span>
-                    </div>
-                  )}
-
-                  <div className="flex-1 space-y-3 w-full">
-                    <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#080B14] border border-white/10">
-                      <Upload className="w-4 h-4 text-[#A78BFA] shrink-0" />
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) => setQrFile(e.target.files?.[0] || null)}
-                        className="text-xs text-[#9CA3AF] file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-[#8B5CF6]/20 file:text-white w-full"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        disabled={!qrFile || qrBusy}
-                        onClick={async () => {
-                          if (!qrFile) return;
-                          setQrBusy(true);
-                          try {
-                            await adminUploadPaymentQr(qrFile);
-                            setQrFile(null);
-                            await loadAllAdminData();
-                            onSettingsUpdated();
-                            showToast('ok', 'Payment QR code updated permanently.');
-                          } catch (err: any) {
-                            showToast('err', extractErrMsg(err, 'Failed to upload QR code'));
-                          } finally {
-                            setQrBusy(false);
-                          }
-                        }}
-                        className="btn-esports-primary px-4 py-2 rounded-lg font-semibold disabled:opacity-50"
-                      >
-                        {qrBusy ? 'Uploading...' : 'Upload & Save QR Code'}
-                      </button>
-
-                      {adminSettings.hasCustomQr && (
-                        <button
-                          type="button"
-                          disabled={qrBusy}
-                          onClick={async () => {
-                            setQrBusy(true);
-                            try {
-                              await adminResetPaymentQr();
-                              await loadAllAdminData();
-                              onSettingsUpdated();
-                              showToast('ok', 'Reverted to built-in demo QR code.');
-                            } catch (err: any) {
-                              showToast('err', extractErrMsg(err, 'Failed to reset QR code'));
-                            } finally {
-                              setQrBusy(false);
-                            }
-                          }}
-                          className="px-4 py-2 rounded-lg bg-[#EF4444]/15 border border-[#EF4444]/40 text-[#EF4444] font-semibold"
-                        >
-                          Reset to Demo QR
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
 
               {/* Support Inbox */}
               <div className="bg-esports-card rounded-2xl p-6 space-y-4">
@@ -2450,10 +2065,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               showToast('err', extractErrMsg(err, 'Failed to update inquiry status'));
                             }
                           }}
-                          className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 ${
+                          className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 !min-h-[38px] ${
                             msg.status === 'resolved'
-                              ? 'bg-[#22C55E]/20 text-[#22C55E]'
-                              : 'bg-[#8B5CF6] text-white'
+                              ? 'btn-success'
+                              : 'btn-esports-primary'
                           }`}
                         >
                           {msg.status === 'resolved' ? 'Resolved' : 'Mark Resolved'}
@@ -2493,7 +2108,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedTeamModal(null)}
-                className="p-1.5 rounded-lg bg-[#111827] text-[#9CA3AF] hover:text-white"
+                aria-label="Close team details"
+                className="btn-icon bg-[#111827] text-[#9CA3AF] hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2532,36 +2148,6 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </div>
                 </div>
               )}
-          </div>
-        </div>
-      )}
-
-      {/* Authenticated Payment Screenshot Modal */}
-      {screenshotModalUrl && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#161E30] border border-white/15 rounded-2xl max-w-lg w-full p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-white">
-                Payment Verification Screenshot
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (screenshotModalUrl?.startsWith('blob:')) {
-                    URL.revokeObjectURL(screenshotModalUrl);
-                  }
-                  setScreenshotModalUrl(null);
-                }}
-                className="p-1.5 rounded-lg bg-[#111827] text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <img
-              src={screenshotModalUrl}
-              alt="Payment confirmation screenshot"
-              className="w-full rounded-xl max-h-[70vh] object-contain bg-[#080B14]"
-            />
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { GameKey, PublicSettings, ScoringRule } from '../types';
 import { fetchPublicScoringRules } from '../services/tournamentStore';
+import { ScrollReveal } from './MotionPrimitives';
 
 interface RulesViewProps {
   settings: PublicSettings | null;
@@ -48,9 +49,7 @@ export const RulesView: React.FC<RulesViewProps> = ({ settings }) => {
     {
       num: '02',
       title: 'College-Only Eligibility & Registration',
-      collegeRule: `Participants MUST be currently enrolled students of our college (${settings?.venue ? 'campus' : 'MCE Motihari'}) carrying valid Roll Numbers and College ID cards. Outsiders or external ringers are strictly prohibited. Entry fee is ₹${
-        settings?.entryFee ?? 99
-      } per team. Duplicate Roll Numbers or UIDs are blocked.`,
+      collegeRule: `Participants MUST be currently enrolled students of our college (${settings?.venue ? 'campus' : 'MCE Motihari'}) carrying valid Roll Numbers and College ID cards. Outsiders or external ringers are strictly prohibited. Registration is completely free for all eligible college teams. Duplicate Roll Numbers or UIDs are blocked.`,
       publisherNote:
         'Players must also comply with minimum age and regional account standing rules set by the respective game publishers.',
     },
@@ -66,26 +65,25 @@ export const RulesView: React.FC<RulesViewProps> = ({ settings }) => {
       num: '04',
       title: 'Cheating, Hacking & Disqualification',
       collegeRule:
-        'Any use of aimbots, wallhacks, modified APKs, teaming between squads, or toxic conduct results in immediate tournament disqualification without refund and reporting to college authorities.',
+        'Any use of aimbots, wallhacks, modified APKs, teaming between squads, or toxic conduct results in immediate tournament disqualification and reporting to college authorities.',
       publisherNote:
         'In-game anti-cheat bans or publisher account suspensions also carry automatic tournament disqualification.',
     },
     {
       num: '05',
-      title: 'Prize Pool Distribution & Tie-Breaking',
-      collegeRule: `In each active game division, 1st Place (Winner) receives 40% of total collection, 2nd Place (Runner-up) receives 20% of total collection, and 3rd, 4th & 5th placed teams receive their ₹${
-        settings?.entryFee ?? 99
-      } registration fee back. Screen-recording proof is mandatory for any dispute within 15 minutes.`,
+      title: 'Prizes & Tie-Breaking',
+      collegeRule:
+        'In each active game division, top-performing teams win exciting prizes awarded by the organizing committee. Screen-recording proof is mandatory for any dispute within 15 minutes.',
       publisherNote:
-        'Official publisher IP guidelines govern tournament branding and prize caps for collegiate events.',
+        'Official publisher IP guidelines govern tournament branding and prize rules for collegiate events.',
     },
     {
       num: '06',
-      title: 'Refund & Cancellation Policy',
+      title: 'Free Entry & Cancellation Policy',
       collegeRule:
-        'Entry fees are non-refundable once a team registration is approved or matches commence. Full refunds apply only if the organizing committee cancels the tournament division before play begins.',
+        'Registration is completely free for all participating squads. The organizing committee reserves the right to reschedule or cancel a tournament division if required.',
       publisherNote:
-        'Payment verification is manual; erroneous duplicate transfers must be reported via the Contact & Support form with UTR proof.',
+        'Any questions or withdrawal requests must be reported via the Contact & Support form with your Registration ID.',
     },
   ];
 
@@ -111,7 +109,7 @@ export const RulesView: React.FC<RulesViewProps> = ({ settings }) => {
               key={g.slug}
               type="button"
               onClick={() => setActiveGame(g.slug)}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
                 activeGame === g.slug
                   ? 'btn-esports-primary text-white'
                   : 'btn-glass text-[#9CA3AF] hover:text-white'
@@ -124,62 +122,76 @@ export const RulesView: React.FC<RulesViewProps> = ({ settings }) => {
       </div>
 
       {/* Configurable Scoring Matrix */}
-      <section className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-2xl font-bold text-white">
-              {activeGameName} Scoring System
-            </h2>
-            <p className="text-xs text-[#9CA3AF] mt-0.5">
-              Total Points = Placement Points + Kill Points (
-              <span className="font-mono text-white">
-                {currentRule?.killPointValue ?? 1} point per kill
-              </span>
-              )
-            </p>
-          </div>
-          <span className="font-mono text-xs text-[#A78BFA]">
-            Live Backend Scoring Table
-          </span>
-        </div>
-
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-          {placementEntries.map(([rank, pts]) => (
-            <div
-              key={rank}
-              className="p-3 rounded-xl bg-[#111827] border border-white/10 hover-shift text-center"
-            >
-              <div className="text-xs text-[#9CA3AF]">Rank #{rank}</div>
-              <div className="font-mono text-lg font-bold text-white mt-0.5">{pts} pts</div>
+      <ScrollReveal>
+        <section className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl font-bold text-white">
+                {activeGameName} Scoring System
+              </h2>
+              <p className="text-xs text-[#9CA3AF] mt-0.5">
+                Total Points = Placement Points + Kill Points (
+                <span className="font-mono text-white">
+                  {currentRule?.killPointValue ?? 1} point per kill
+                </span>
+                )
+              </p>
             </div>
-          ))}
-        </div>
-
-        {currentRule?.tieBreakerRule && (
-          <div className="p-4 rounded-xl bg-[#111827] border border-white/10 text-xs text-[#9CA3AF]">
-            <strong className="text-white">Tie-Breaking Rule: </strong>
-            {currentRule.tieBreakerRule}
+            <span className="font-mono text-xs text-[#A78BFA]">
+              Live Backend Scoring Table
+            </span>
           </div>
-        )}
-      </section>
+
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+            {placementEntries.map(([rank, pts]) => {
+              const tierClass =
+                rank === '1'
+                  ? 'prize-tier-gold border-[#F59E0B]/30'
+                  : rank === '2'
+                  ? 'prize-tier-silver border-[#CBD5E1]/25'
+                  : rank === '3'
+                  ? 'prize-tier-bronze border-[#D97706]/30'
+                  : 'hover-shift border-white/10';
+              return (
+                <div
+                  key={rank}
+                  className={`p-3 rounded-xl bg-[#111827] border text-center ${tierClass}`}
+                >
+                  <div className="text-xs text-[#9CA3AF]">Rank #{rank}</div>
+                  <div className="font-mono text-lg font-bold text-white mt-0.5">{pts} pts</div>
+                </div>
+              );
+            })}
+          </div>
+
+          {currentRule?.tieBreakerRule && (
+            <div className="p-4 rounded-xl bg-[#111827] border border-white/10 text-xs text-[#9CA3AF]">
+              <strong className="text-white">Tie-Breaking Rule: </strong>
+              {currentRule.tieBreakerRule}
+            </div>
+          )}
+        </section>
+      </ScrollReveal>
 
       {/* Rulebook Sections */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {commonSections.map((sec) => (
-          <article key={sec.num} className="bg-esports-card bg-esports-card-hover rounded-2xl p-6 space-y-3">
-            <div className="font-mono text-xs text-[#A78BFA]">{sec.num}.</div>
-            <h3 className="font-display text-xl font-bold text-white">{sec.title}</h3>
-            <div className="space-y-2 text-xs leading-relaxed">
-              <p className="text-white/90">
-                <strong className="text-[#A78BFA]">College Tournament Rule: </strong>
-                {sec.collegeRule}
-              </p>
-              <p className="text-[#9CA3AF]">
-                <strong className="text-white/80">Official Publisher Guideline: </strong>
-                {sec.publisherNote}
-              </p>
-            </div>
-          </article>
+        {commonSections.map((sec, idx) => (
+          <ScrollReveal key={sec.num} delayMs={Math.min(idx * 65, 325)}>
+            <article className="bg-esports-card bg-esports-card-hover rounded-2xl p-6 space-y-3 h-full">
+              <div className="font-mono text-xs text-[#A78BFA]">{sec.num}.</div>
+              <h3 className="font-display text-xl font-bold text-white">{sec.title}</h3>
+              <div className="space-y-2 text-xs leading-relaxed">
+                <p className="text-white/90">
+                  <strong className="text-[#A78BFA]">College Tournament Rule: </strong>
+                  {sec.collegeRule}
+                </p>
+                <p className="text-[#9CA3AF]">
+                  <strong className="text-white/80">Official Publisher Guideline: </strong>
+                  {sec.publisherNote}
+                </p>
+              </div>
+            </article>
+          </ScrollReveal>
         ))}
       </div>
     </div>

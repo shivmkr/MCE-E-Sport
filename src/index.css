@@ -1,12 +1,49 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* =========================================================
+   1. DESIGN TOKENS (Colors, Glow, Easing & Timing)
+   ========================================================= */
+:root {
+  --bg-arena: #080B14;
+  --surface-elevated: #111827;
+  --surface-card: #161E30;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+
+  --accent-primary: #8B5CF6;
+  --accent-secondary: #3B82F6;
+  --accent-deep: #6D28D9;
+  --accent-blue-deep: #2563EB;
+  --accent-highlight: #A78BFA;
+
+  --status-success: #22C55E;
+  --status-success-deep: #15803D;
+  --status-danger: #EF4444;
+  --status-danger-deep: #B91C1C;
+
+  --tier-gold: #F59E0B;
+  --tier-silver: #CBD5E1;
+  --tier-bronze: #D97706;
+
+  --glow-purple-sm: 0 6px 20px -4px rgba(139, 92, 246, 0.45);
+  --glow-purple-lg: 0 12px 30px -4px rgba(139, 92, 246, 0.62);
+  --glow-purple-tight: 0 3px 12px -2px rgba(139, 92, 246, 0.52);
+  --glow-success-sm: 0 6px 18px -4px rgba(34, 197, 94, 0.35);
+  --glow-danger-sm: 0 6px 18px -4px rgba(239, 68, 68, 0.32);
+
+  --ease-esports: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-press: 100ms;
+  --dur-hover: 190ms;
+  --dur-overlay: 240ms;
+  --dur-reveal: 420ms;
+}
+
 @layer base {
   html,
   body {
     max-width: 100vw;
     overflow-x: hidden;
-    background-color: #080B14;
+    background-color: var(--bg-arena);
     color: #FFFFFF;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
@@ -21,6 +58,17 @@
     font-family: 'JetBrains Mono', monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  /* Accessible keyboard focus ring on all interactive controls */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--accent-highlight);
+    outline-offset: 2px;
+  }
 }
 
 /* Subtle dark esports structural grid */
@@ -31,24 +79,333 @@
   background-size: 48px 48px;
 }
 
-/* Subtle purple/blue surface highlight */
-.bg-esports-card {
-  background-color: #161E30;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: border-color 0.22s ease, transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease;
-}
-.bg-esports-card-hover:hover {
-  border-color: rgba(139, 92, 246, 0.4);
-  box-shadow: 0 14px 32px -12px rgba(139, 92, 246, 0.28);
-  transform: translate3d(3px, -5px, 0);
+/* =========================================================
+   2. BUTTON SYSTEM (Primary, Glass, Success, Danger, Ghost, Icon)
+   ========================================================= */
+.btn-esports-primary,
+.btn-glass,
+.btn-success,
+.btn-danger,
+.btn-ghost,
+.btn-icon {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.hover-shift {
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+/* Primary CTA (>= 4.5:1 white text contrast on deep violet -> blue gradient) */
+.btn-esports-primary {
+  background: linear-gradient(135deg, rgba(109, 40, 217, 0.96) 0%, rgba(37, 99, 235, 0.96) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
+  text-shadow: 0 1px 2px rgba(8, 11, 20, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), var(--glow-purple-sm);
+  transition:
+    transform var(--dur-hover) var(--ease-esports),
+    filter var(--dur-hover) var(--ease-esports),
+    box-shadow var(--dur-hover) var(--ease-esports),
+    background var(--dur-overlay) var(--ease-esports),
+    opacity var(--dur-hover) ease;
 }
-.hover-shift:hover {
-  transform: translate3d(3px, -4px, 0);
-  border-color: rgba(167, 139, 250, 0.35);
+
+.btn-esports-primary::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 70%;
+  height: 100%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg);
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-esports-primary:hover:not(:disabled):not([data-loading="true"]) {
+    filter: brightness(1.1);
+    transform: translateY(-2px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), var(--glow-purple-lg);
+  }
+  .btn-esports-primary:hover:not(:disabled):not([data-loading="true"])::before {
+    animation: btnSheen 700ms var(--ease-esports) 1 forwards;
+  }
+}
+
+.btn-esports-primary:active:not(:disabled):not([data-loading="true"]) {
+  transform: translateY(1.5px) scale(0.98);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), var(--glow-purple-tight);
+  transition-duration: var(--dur-press);
+}
+
+.btn-esports-primary:focus-visible {
+  outline: 2px solid var(--accent-highlight);
+  outline-offset: 2px;
+}
+
+.btn-esports-primary:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+  cursor: not-allowed;
+}
+
+@keyframes btnSheen {
+  0% {
+    left: -130%;
+  }
+  100% {
+    left: 165%;
+  }
+}
+
+/* Slow breathing glow strictly for the single primary hero CTA */
+@keyframes heroBreathGlow {
+  0%, 100% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 22px -4px rgba(139, 92, 246, 0.46);
+  }
+  50% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 10px 34px -2px rgba(139, 92, 246, 0.78);
+  }
+}
+
+.btn-hero-glow {
+  animation: heroBreathGlow 3.6s ease-in-out infinite;
+}
+
+/* Arrow slide right 4px on hover */
+.btn-arrow-icon {
+  transition: transform var(--dur-hover) var(--ease-esports);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-arrow-slide:hover:not(:disabled) .btn-arrow-icon {
+    transform: translateX(4px);
+  }
+}
+
+/* Glass secondary button */
+.btn-glass {
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px -6px rgba(0, 0, 0, 0.45);
+  transition:
+    transform var(--dur-hover) var(--ease-esports),
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    box-shadow var(--dur-hover) ease,
+    opacity var(--dur-hover) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-glass:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(167, 139, 250, 0.48);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 22px -8px rgba(139, 92, 246, 0.35);
+    transform: translateY(-2px);
+  }
+}
+
+.btn-glass:active:not(:disabled) {
+  transform: translateY(1.5px) scale(0.98);
+  transition-duration: var(--dur-press);
+}
+
+.btn-glass:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Semantic Success & Danger buttons (>= 4.5:1 contrast) */
+.btn-success {
+  background: linear-gradient(135deg, rgba(21, 128, 61, 0.94) 0%, rgba(22, 163, 74, 0.94) 100%);
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), var(--glow-success-sm);
+  transition:
+    transform var(--dur-hover) var(--ease-esports),
+    filter var(--dur-hover) ease,
+    box-shadow var(--dur-hover) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-success:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1.5px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 10px 24px -4px rgba(34, 197, 94, 0.45);
+  }
+}
+
+.btn-success:active:not(:disabled) {
+  transform: translateY(1.5px) scale(0.98);
+  transition-duration: var(--dur-press);
+}
+
+.btn-success:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  background: rgba(185, 28, 28, 0.24);
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  color: #FECACA;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), var(--glow-danger-sm);
+  transition:
+    transform var(--dur-hover) var(--ease-esports),
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    box-shadow var(--dur-hover) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger:hover:not(:disabled) {
+    background: rgba(185, 28, 28, 0.38);
+    border-color: rgba(239, 68, 68, 0.8);
+    color: #FFFFFF;
+    transform: translateY(-1.5px);
+  }
+}
+
+.btn-danger:active:not(:disabled) {
+  transform: translateY(1.5px) scale(0.98);
+  transition-duration: var(--dur-press);
+}
+
+.btn-danger:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Ghost & Icon buttons */
+.btn-ghost {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #CBD5E1;
+  transition:
+    color var(--dur-hover) ease,
+    background-color var(--dur-hover) ease,
+    transform var(--dur-hover) var(--ease-esports);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+    color: #FFFFFF;
+  }
+}
+
+.btn-ghost:active:not(:disabled) {
+  transform: scale(0.98);
+  transition-duration: var(--dur-press);
+}
+
+.btn-icon {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem;
+  border-radius: 0.625rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #E2E8F0;
+  transition:
+    transform var(--dur-hover) var(--ease-esports),
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-icon:hover:not(:disabled) {
+    background: rgba(139, 92, 246, 0.18);
+    border-color: rgba(167, 139, 250, 0.45);
+    color: #FFFFFF;
+    transform: translateY(-1px);
+  }
+}
+
+.btn-icon:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
+  transition-duration: var(--dur-press);
+}
+
+/* Loading & Success inline states keeping width fixed */
+.btn-esports-primary[data-loading="true"],
+.btn-glass[data-loading="true"],
+.btn-loading {
+  pointer-events: none;
+  cursor: wait;
+}
+
+.btn-is-success {
+  background: linear-gradient(135deg, #15803D 0%, #16A34A 100%) !important;
+  border-color: rgba(34, 197, 94, 0.7) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 24px -4px rgba(34, 197, 94, 0.55) !important;
+  color: #FFFFFF !important;
+}
+
+/* Tap Ripple Effect */
+@keyframes btnRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.48;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+  }
+}
+
+.btn-ripple-wave {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.55) 0%, rgba(167, 139, 250, 0.15) 70%, transparent 100%);
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0);
+  animation: btnRipple 520ms var(--ease-esports) forwards;
+}
+
+/* =========================================================
+   3. SHIMMER SKELETONS, SPINNERS & PAGE ENTRANCE
+   ========================================================= */
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    110deg,
+    rgba(22, 30, 48, 0.92) 25%,
+    rgba(139, 92, 246, 0.16) 45%,
+    rgba(59, 130, 246, 0.14) 55%,
+    rgba(22, 30, 48, 0.92) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s linear infinite;
 }
 
 @keyframes fadeUp {
@@ -63,42 +420,367 @@
 }
 
 .animate-fade-up {
-  animation: fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeUp 400ms var(--ease-esports) both;
 }
 
-.btn-esports-primary {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.88) 0%, rgba(59, 130, 246, 0.88) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  color: #FFFFFF;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 6px 20px -4px rgba(139, 92, 246, 0.45);
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), filter 0.18s ease, box-shadow 0.18s ease;
-}
-.btn-esports-primary:hover:not(:disabled) {
-  filter: brightness(1.1);
-  transform: translateY(-2px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 10px 24px -4px rgba(139, 92, 246, 0.55);
-}
-.btn-esports-primary:active:not(:disabled) {
-  transform: translateY(1px);
+/* =========================================================
+   4. HOVER ANIMATIONS (Cards, Nav Links, Tables, Prizes, Footer)
+   ========================================================= */
+.bg-esports-card {
+  background-color: var(--surface-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition:
+    border-color var(--dur-hover) ease,
+    transform var(--dur-hover) var(--ease-esports),
+    box-shadow var(--dur-hover) ease;
 }
 
-.btn-glass {
-  background: rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px -6px rgba(0, 0, 0, 0.45);
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease, border-color 0.18s ease;
+@media (hover: hover) and (pointer: fine) {
+  .bg-esports-card-hover:hover {
+    border-color: rgba(139, 92, 246, 0.45);
+    box-shadow: 0 16px 34px -12px rgba(139, 92, 246, 0.3);
+    transform: translate3d(0, -5px, 0);
+  }
+
+  .hover-shift {
+    transition:
+      transform var(--dur-hover) var(--ease-esports),
+      border-color var(--dur-hover) ease,
+      box-shadow var(--dur-hover) ease;
+  }
+  .hover-shift:hover {
+    transform: translate3d(2px, -4px, 0);
+    border-color: rgba(167, 139, 250, 0.36);
+  }
+
+  /* Game card inner artwork 5% smooth zoom */
+  .game-card-interactive .game-card-img {
+    transition: transform 320ms var(--ease-esports);
+  }
+  .game-card-interactive:hover .game-card-img {
+    transform: scale(1.05);
+  }
 }
-.btn-glass:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(167, 139, 250, 0.42);
-  transform: translateY(-2px);
+
+/* Nav link center-growing underline */
+.nav-link-underline {
+  position: relative;
 }
-.btn-glass:active:not(:disabled) {
-  transform: translateY(1px);
+.nav-link-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 200ms var(--ease-esports);
+}
+.nav-link-underline[data-active="true"]::after {
+  transform: scaleX(1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .nav-link-underline:hover::after,
+  .nav-link-underline:focus-visible::after {
+    transform: scaleX(1);
+  }
+}
+
+/* Table row purple hover & inset accent bar */
+.esports-table-row {
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .esports-table-row:hover {
+    background-color: rgba(139, 92, 246, 0.08);
+    box-shadow: inset 3px 0 0 var(--accent-primary);
+  }
+}
+
+/* Gold / Silver / Bronze prize tier glows & leaderboard sheen */
+.prize-tier-gold {
+  transition: border-color var(--dur-hover) ease, box-shadow var(--dur-hover) ease, transform var(--dur-hover) var(--ease-esports);
+}
+.prize-tier-silver {
+  transition: border-color var(--dur-hover) ease, box-shadow var(--dur-hover) ease, transform var(--dur-hover) var(--ease-esports);
+}
+.prize-tier-bronze {
+  transition: border-color var(--dur-hover) ease, box-shadow var(--dur-hover) ease, transform var(--dur-hover) var(--ease-esports);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .prize-tier-gold:hover {
+    border-color: rgba(245, 158, 11, 0.55);
+    box-shadow: 0 12px 26px -12px rgba(245, 158, 11, 0.35);
+    transform: translateY(-2px);
+  }
+  .prize-tier-silver:hover {
+    border-color: rgba(203, 213, 225, 0.45);
+    box-shadow: 0 12px 26px -12px rgba(203, 213, 225, 0.25);
+    transform: translateY(-2px);
+  }
+  .prize-tier-bronze:hover {
+    border-color: rgba(217, 119, 6, 0.5);
+    box-shadow: 0 12px 26px -12px rgba(217, 119, 6, 0.3);
+    transform: translateY(-2px);
+  }
+}
+
+.leaderboard-rank-1 {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.14) 0%, rgba(245, 158, 11, 0.03) 65%, transparent 100%);
+  box-shadow: inset 3px 0 0 var(--tier-gold);
+}
+.leaderboard-rank-2 {
+  background: linear-gradient(90deg, rgba(203, 213, 225, 0.12) 0%, rgba(203, 213, 225, 0.03) 65%, transparent 100%);
+  box-shadow: inset 3px 0 0 var(--tier-silver);
+}
+.leaderboard-rank-3 {
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.12) 0%, rgba(217, 119, 6, 0.03) 65%, transparent 100%);
+  box-shadow: inset 3px 0 0 var(--tier-bronze);
+}
+
+/* Footer link nudge */
+.footer-link-nudge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  transition: color var(--dur-hover) ease, transform var(--dur-hover) var(--ease-esports);
+}
+@media (hover: hover) and (pointer: fine) {
+  .footer-link-nudge:hover {
+    color: #FFFFFF;
+    transform: translateX(3px);
+  }
+}
+
+/* =========================================================
+   5. CLICK & FEEDBACK ANIMATIONS
+   ========================================================= */
+/* Mobile Drawer slide & fade */
+@keyframes mobileDrawerSlide {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.mobile-drawer-enter {
+  animation: mobileDrawerSlide 220ms var(--ease-esports) both;
+}
+
+/* Hamburger to X smooth morph */
+.hamburger-line {
+  transition: transform 220ms var(--ease-esports), opacity 160ms ease;
+  transform-origin: center;
+}
+
+/* Pop-in check badge for game selector */
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.badge-pop-in {
+  animation: popIn 240ms var(--ease-esports) both;
+}
+
+/* Form field purple glow on focus + red shake on error */
+.input-esports {
+  transition: border-color var(--dur-hover) ease, box-shadow var(--dur-hover) ease, background-color var(--dur-hover) ease;
+}
+.input-esports:focus,
+.admin-workspace input:not([type="checkbox"]):not([type="file"]):focus,
+.admin-workspace select:focus,
+.admin-workspace textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.24);
+}
+.input-esports[aria-invalid="true"] {
+  border-color: var(--status-danger);
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.24);
+}
+
+@keyframes errorShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+.animate-error-shake {
+  animation: errorShake 300ms var(--ease-esports) 1;
+}
+
+/* Status badge pulse when updated/shown */
+@keyframes statusPulseOnce {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(167, 139, 250, 0.45);
+  }
+  50% {
+    transform: scale(1.03);
+    box-shadow: 0 0 0 6px rgba(167, 139, 250, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(167, 139, 250, 0);
+  }
+}
+.status-pulse {
+  animation: statusPulseOnce 480ms var(--ease-esports) 1;
+}
+
+/* Animated SVG checkmark draw */
+@keyframes checkStrokeDraw {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.check-draw-path {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: checkStrokeDraw 450ms 120ms var(--ease-esports) forwards;
+}
+
+/* Toast slide-in & countdown progress bar */
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.toast-slide-in {
+  position: relative;
+  overflow: hidden;
+  animation: toastSlideIn 240ms var(--ease-esports) both;
+}
+
+@keyframes toastCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.toast-countdown-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  transform-origin: left;
+  animation: toastCountdown 5000ms linear forwards;
+}
+
+/* =========================================================
+   6. EXTRA VIBE (Hero Aurora, Live Dot, Glow Progress, Scroll Reveal, Navbar)
+   ========================================================= */
+@keyframes auroraDrift {
+  0%, 100% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(4%, 3%, 0) scale(1.06);
+    opacity: 0.78;
+  }
+}
+
+.hero-aurora {
+  background:
+    radial-gradient(ellipse 65% 55% at 20% 25%, rgba(139, 92, 246, 0.28), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 82% 72%, rgba(59, 130, 246, 0.24), transparent 70%);
+  animation: auroraDrift 12s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Pulsing live dot strictly for active live registration indicator */
+@keyframes liveDotPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.55;
+  }
+}
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: var(--status-success);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+  animation: liveDotPulse 2s ease-in-out infinite;
+}
+
+/* Progress bar with glowing tip */
+.progress-bar-track {
+  position: relative;
+  overflow: hidden;
+}
+.progress-bar-glow-tip {
+  position: relative;
+  transition: width 650ms var(--ease-esports);
+}
+.progress-bar-glow-tip::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(35%, -50%);
+  border-radius: 9999px;
+  background: #FFFFFF;
+  box-shadow: 0 0 10px 2px rgba(167, 139, 250, 0.9);
+}
+
+/* Scroll reveal sections */
+.scroll-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 420ms var(--ease-esports),
+    transform 420ms var(--ease-esports);
+}
+.scroll-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Scrolled Navbar glow */
+.navbar-shell {
+  transition: background-color 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+.navbar-scrolled {
+  background-color: rgba(8, 11, 20, 0.96);
+  border-bottom-color: rgba(139, 92, 246, 0.35);
+  box-shadow: 0 8px 28px -12px rgba(139, 92, 246, 0.38);
 }
 
 /* Clean custom scrollbars */
@@ -107,7 +789,7 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #080B14;
+  background: var(--bg-arena);
 }
 ::-webkit-scrollbar-thumb {
   background: rgba(167, 139, 250, 0.25);
@@ -117,21 +799,50 @@
   background: rgba(167, 139, 250, 0.45);
 }
 
-.scrollbar-none::-webkit-scrollbar {
+.scrollbar-none::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
   display: none;
 }
-.scrollbar-none {
+.scrollbar-none,
+.no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
+/* =========================================================
+   7. REDUCED MOTION COMPLIANCE
+   ========================================================= */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .btn-hero-glow,
+  .hero-aurora,
+  .live-dot,
+  .skeleton-shimmer {
+    animation: none !important;
+  }
+  .scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: opacity 150ms ease !important;
+  }
+  .bg-esports-card-hover:hover,
+  .hover-shift:hover,
+  .btn-esports-primary:hover,
+  .btn-glass:hover,
+  .btn-success:hover,
+  .btn-danger:hover,
+  .footer-link-nudge:hover,
+  .game-card-interactive:hover .game-card-img {
+    transform: none !important;
   }
 }
 

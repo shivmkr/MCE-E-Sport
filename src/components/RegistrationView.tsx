@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { AlertCircle, CheckCircle2, CreditCard, Lock, Upload, Users } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Lock, Users } from 'lucide-react';
 import { AppPage, GameConfig, GameKey, PublicSettings, RegistrationReceipt } from '../types';
 import { submitRegistrationToFirebase } from '../services/tournamentStore';
+import { ButtonSpinner } from './MotionPrimitives';
 
 interface RegistrationViewProps {
   settings: PublicSettings | null;
@@ -17,73 +18,6 @@ interface PlayerForm {
   gameUid: string;
 }
 
-const DemoPaymentQrSvg: React.FC<{ entryFee?: number }> = ({ entryFee = 99 }) => (
-  <svg
-    viewBox="0 0 180 180"
-    className="w-40 h-40 rounded-xl bg-white p-2.5 shrink-0 border border-white/20"
-    role="img"
-    aria-label={`Demo UPI Payment QR Code for ₹${entryFee} Squad Fee`}
-  >
-    <rect width="180" height="180" fill="#FFFFFF" />
-    {/* Top-Left Finder */}
-    <rect x="10" y="10" width="42" height="42" fill="#080B14" rx="4" />
-    <rect x="16" y="16" width="30" height="30" fill="#FFFFFF" rx="2" />
-    <rect x="22" y="22" width="18" height="18" fill="#080B14" rx="2" />
-    {/* Top-Right Finder */}
-    <rect x="128" y="10" width="42" height="42" fill="#080B14" rx="4" />
-    <rect x="134" y="16" width="30" height="30" fill="#FFFFFF" rx="2" />
-    <rect x="140" y="22" width="18" height="18" fill="#080B14" rx="2" />
-    {/* Bottom-Left Finder */}
-    <rect x="10" y="128" width="42" height="42" fill="#080B14" rx="4" />
-    <rect x="16" y="134" width="30" height="30" fill="#FFFFFF" rx="2" />
-    <rect x="22" y="140" width="18" height="18" fill="#080B14" rx="2" />
-    {/* Data Modules */}
-    <g fill="#080B14">
-      <rect x="62" y="12" width="8" height="8" />
-      <rect x="78" y="12" width="14" height="8" />
-      <rect x="100" y="12" width="18" height="8" />
-      <rect x="62" y="26" width="16" height="8" />
-      <rect x="86" y="26" width="8" height="16" />
-      <rect x="104" y="26" width="14" height="8" />
-      <rect x="62" y="42" width="8" height="10" />
-      <rect x="100" y="42" width="10" height="10" />
-      <rect x="12" y="64" width="14" height="8" />
-      <rect x="34" y="64" width="10" height="16" />
-      <rect x="52" y="64" width="12" height="8" />
-      <rect x="116" y="64" width="10" height="16" />
-      <rect x="134" y="64" width="14" height="8" />
-      <rect x="156" y="64" width="14" height="14" />
-      <rect x="12" y="82" width="8" height="14" />
-      <rect x="48" y="82" width="16" height="8" />
-      <rect x="120" y="88" width="16" height="8" />
-      <rect x="144" y="88" width="18" height="8" />
-      <rect x="12" y="106" width="16" height="10" />
-      <rect x="36" y="106" width="14" height="8" />
-      <rect x="116" y="106" width="10" height="14" />
-      <rect x="134" y="106" width="12" height="8" />
-      <rect x="156" y="106" width="14" height="14" />
-      <rect x="62" y="128" width="12" height="8" />
-      <rect x="82" y="128" width="16" height="12" />
-      <rect x="106" y="128" width="12" height="8" />
-      <rect x="128" y="128" width="18" height="12" />
-      <rect x="154" y="128" width="16" height="8" />
-      <rect x="62" y="144" width="8" height="16" />
-      <rect x="78" y="148" width="14" height="12" />
-      <rect x="102" y="144" width="18" height="8" />
-      <rect x="132" y="148" width="10" height="12" />
-      <rect x="150" y="144" width="20" height="16" />
-    </g>
-    {/* Center Fee Emblem */}
-    <rect x="68" y="70" width="44" height="40" rx="8" fill="#8B5CF6" />
-    <text x="90" y="89" textAnchor="middle" fill="#FFFFFF" fontSize="13" fontWeight="bold" fontFamily="monospace">
-      ₹{entryFee}
-    </text>
-    <text x="90" y="102" textAnchor="middle" fill="#E9D5FF" fontSize="8" fontWeight="bold" fontFamily="sans-serif">
-      DEMO QR
-    </text>
-  </svg>
-);
-
 const createEmptyPlayer = (): PlayerForm => ({
   fullName: '',
   rollNo: '',
@@ -97,7 +31,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
   onSuccess,
   onNavigate,
 }) => {
-  const defaultFee = settings?.entryFee ?? 99;
+  const defaultFee = 0;
   const defaultMaxTeams = settings?.maxTeamsPerGame ?? 48;
 
   const fallbackGames: GameConfig[] = [
@@ -146,14 +80,9 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
   const [department, setDepartment] = useState('');
   const [semester, setSemester] = useState('');
   const [customResponses, setCustomResponses] = useState<Record<string, string>>({});
-  const [transactionId, setTransactionId] = useState('');
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
-  const [qrLoadError, setQrLoadError] = useState(false);
 
   const selectedGame = activeGames.find((g) => g.slug === game) || activeGames[0];
   const squadSize = Math.max(1, Math.min(10, selectedGame.teamSize || 4));
-  const entryFee = selectedGame.entryFee ?? defaultFee;
 
   const [players, setPlayers] = useState<PlayerForm[]>(() =>
     Array.from({ length: squadSize }, createEmptyPlayer)
@@ -162,7 +91,6 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
   const [agreements, setAgreements] = useState({
     rules: false,
     eligibility: false,
-    refundPolicy: false,
     accuracy: false,
   });
 
@@ -199,10 +127,6 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
     setError('');
   }, [selectedGame.slug]);
 
-  useEffect(() => {
-    setQrLoadError(false);
-  }, [settings?.paymentInfo?.qrImageUrl]);
-
   const handleCaptainNameChange = (val: string) => {
     setCaptainName(val);
     setPlayers((prev) => {
@@ -227,9 +151,6 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
 
   const isOpen = settings?.registrationStatus === 'open';
   const prefixHint = `${selectedGame.shortCode}001`;
-  const hasCustomQr = Boolean(
-    settings?.paymentInfo?.hasCustomQr && settings?.paymentInfo?.qrImageUrl && !qrLoadError
-  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -303,18 +224,8 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
       }
     }
 
-    const cleanTx = transactionId.trim().toUpperCase();
-    if (!cleanTx) {
-      setError(`Please scan the QR code to pay ₹${entryFee} and enter your Payment Transaction / UTR ID.`);
-      return;
-    }
-    if (!/^[A-Za-z0-9_-]{8,32}$/.test(cleanTx)) {
-      setError('Payment Transaction ID / UTR must be 8–32 alphanumeric characters.');
-      return;
-    }
-
-    if (!agreements.rules || !agreements.eligibility || !agreements.refundPolicy || !agreements.accuracy) {
-      setError('Please accept all four mandatory rules and confirmation checkboxes.');
+    if (!agreements.rules || !agreements.eligibility || !agreements.accuracy) {
+      setError('Please accept all three mandatory rules and confirmation checkboxes.');
       return;
     }
 
@@ -347,10 +258,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
         semester: semester.trim(),
         players: cleanPlayers,
         customResponses: labeledCustomResponses,
-        agreements,
-        transactionId: cleanTx,
-        paymentDate,
-        screenshotFile,
+        agreements: { ...agreements, refundPolicy: true },
       });
       onSuccess(receipt);
     } catch (err: any) {
@@ -371,7 +279,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="space-y-2 border-b border-white/10 pb-6">
         <div className="text-xs font-medium text-[#A78BFA]">
-          {squadSize} {squadSize === 1 ? 'Player' : 'Players'} Required · ₹{entryFee} Total Entry Fee (Not Per Player)
+          {squadSize} {squadSize === 1 ? 'Player' : 'Players'} Required · Free Registration (No Entry Fee)
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
           Squad Registration Form
@@ -388,7 +296,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
             <Lock className="w-5 h-5 text-[#EF4444] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-white">
-                Registration &amp; Payment Collection Currently Disabled
+                Registration Currently Closed
               </h2>
               <p className="text-sm text-[#9CA3AF] leading-relaxed">
                 Registration remains closed until college administration and relevant game-publisher
@@ -438,18 +346,18 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                   key={opt.slug}
                   type="button"
                   onClick={() => setGame(opt.slug)}
-                  className={`p-5 rounded-xl text-left border transition-colors min-h-[76px] ${
+                  className={`p-5 rounded-xl text-left border transition-all duration-200 min-h-[76px] ${
                     selected
-                      ? 'bg-[#8B5CF6]/15 border-[#8B5CF6] text-white'
-                      : 'bg-[#111827] border-white/10 text-[#9CA3AF] hover:text-white'
+                      ? 'bg-[#8B5CF6]/16 border-[#8B5CF6] text-white shadow-[0_0_24px_-6px_rgba(139,92,246,0.55)]'
+                      : 'bg-[#111827] border-white/10 text-[#9CA3AF] hover:text-white hover:border-white/20'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-display text-xl font-bold text-white">{opt.name}</span>
-                    {selected && <CheckCircle2 className="w-5 h-5 text-[#A78BFA] shrink-0" />}
+                    {selected && <CheckCircle2 className="w-5 h-5 text-[#A78BFA] shrink-0 badge-pop-in" />}
                   </div>
                   <p className="text-xs mt-1 text-[#9CA3AF]">
-                    {opt.teamSize === 1 ? 'Solo (1 Player)' : `Squad of ${opt.teamSize}`} · ₹{opt.entryFee} · Prefix {opt.shortCode} · {regCount}/{opt.maxTeams} teams
+                    {opt.teamSize === 1 ? 'Solo (1 Player)' : `Squad of ${opt.teamSize}`} · Free Entry · Prefix {opt.shortCode} · {regCount}/{opt.maxTeams} teams
                   </p>
                 </button>
               );
@@ -474,7 +382,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 value={teamName}
                 onChange={(e) => setTeamName(e.target.value)}
                 placeholder="e.g. Apex Predators"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
               />
             </label>
 
@@ -487,7 +395,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 value={captainName}
                 onChange={(e) => handleCaptainNameChange(e.target.value)}
                 placeholder="Captain full name"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
               />
             </label>
 
@@ -500,7 +408,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 value={captainEmail}
                 onChange={(e) => setCaptainEmail(e.target.value)}
                 placeholder="leader@college.edu"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
               />
             </label>
 
@@ -513,7 +421,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 value={captainPhone}
                 onChange={(e) => setCaptainPhone(e.target.value)}
                 placeholder="9876543210"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
               />
             </label>
 
@@ -526,7 +434,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 value={college}
                 onChange={(e) => setCollege(e.target.value)}
                 placeholder="MCE Motihari"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
               />
             </label>
 
@@ -539,7 +447,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
                 placeholder="e.g. CSE / BCA / Mechanical"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
               />
             </label>
 
@@ -552,7 +460,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 value={semester}
                 onChange={(e) => setSemester(e.target.value)}
                 placeholder="e.g. 4th Sem"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
               />
             </label>
           </div>
@@ -575,7 +483,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                         onChange={(e) =>
                           setCustomResponses((prev) => ({ ...prev, [field.id]: e.target.value }))
                         }
-                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
                       >
                         <option value="">Select {field.label}...</option>
                         {(field.options || []).map((opt) => (
@@ -594,7 +502,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                           setCustomResponses((prev) => ({ ...prev, [field.id]: e.target.value }))
                         }
                         placeholder={field.placeholder || `Enter ${field.label}`}
-                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
                       />
                     )}
                   </label>
@@ -648,7 +556,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                       value={player.fullName}
                       onChange={(e) => updatePlayer(idx, 'fullName', e.target.value)}
                       placeholder={`Player ${idx + 1} full name`}
-                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
                     />
                   </label>
 
@@ -663,7 +571,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                       value={player.rollNo}
                       onChange={(e) => updatePlayer(idx, 'rollNo', e.target.value)}
                       placeholder="e.g. 23CS041"
-                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm font-mono text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
                     />
                   </label>
 
@@ -676,7 +584,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                       value={player.inGameName}
                       onChange={(e) => updatePlayer(idx, 'inGameName', e.target.value)}
                       placeholder="Exact IGN"
-                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
                     />
                   </label>
 
@@ -689,7 +597,7 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                       value={player.gameUid}
                       onChange={(e) => updatePlayer(idx, 'gameUid', e.target.value)}
                       placeholder={selectedGame.uidHint || 'Enter player ID'}
-                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#080B14] border border-white/10 text-sm font-mono text-white input-esports focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
                     />
                   </label>
                 </div>
@@ -698,115 +606,10 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
           </div>
         </section>
 
-        {/* Step 4: Payment QR Code & Transaction Reference */}
-        <section className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="font-mono text-xs text-[#A78BFA]">Step 04</span>
-              <h2 className="font-display text-2xl font-bold text-white">
-                Pay ₹{entryFee} via {hasCustomQr ? 'Official QR Code' : 'Demo QR Code'}
-              </h2>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-[#A78BFA]">
-              <CreditCard className="w-4 h-4" />
-              <span>QR Payment Required</span>
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-[#111827] border border-white/10 p-5 flex flex-col sm:flex-row items-center gap-6">
-            {hasCustomQr && settings?.paymentInfo?.qrImageUrl ? (
-              <img
-                src={settings.paymentInfo.qrImageUrl}
-                alt="Official Tournament Payment QR Code"
-                onError={() => setQrLoadError(true)}
-                className="w-40 h-40 rounded-xl bg-white p-1.5 object-contain shrink-0 border border-white/20"
-              />
-            ) : (
-              <DemoPaymentQrSvg entryFee={entryFee} />
-            )}
-            <div className="space-y-2 text-xs text-[#9CA3AF] flex-1">
-              <div className="text-sm font-semibold text-white">
-                {hasCustomQr
-                  ? 'Official Payment QR Code — Scan with any UPI App'
-                  : 'Demo QR Code — Scan with any UPI App'}
-              </div>
-              <div className="space-y-1">
-                <div>
-                  UPI ID:{' '}
-                  <span className="font-mono font-semibold text-[#A78BFA]">
-                    {settings?.paymentInfo.upiId || 'mce-esports@upi'}
-                  </span>
-                </div>
-                <div>
-                  Payee:{' '}
-                  <span className="text-white font-medium">
-                    {settings?.paymentInfo.accountName || 'MCE Motihari Esports Committee'}
-                  </span>
-                </div>
-                <div>
-                  Entry Fee:{' '}
-                  <span className="font-mono font-semibold text-[#22C55E]">
-                    ₹{entryFee} per {squadSize}-player {squadSize === 1 ? 'entry' : 'team'}
-                  </span>
-                </div>
-              </div>
-              <p className="leading-relaxed pt-1">
-                {settings?.paymentInfo.instructions ||
-                  `Scan the QR code above to pay ₹${entryFee} for your squad, then enter the 8–32 character UTR / Transaction ID below for organizer verification.`}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[#9CA3AF]">
-                Payment Transaction / UTR ID *
-              </span>
-              <input
-                type="text"
-                required
-                maxLength={32}
-                value={transactionId}
-                onChange={(e) => setTransactionId(e.target.value.toUpperCase())}
-                placeholder="e.g. 419283746510"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-              />
-            </label>
-
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[#9CA3AF]">Payment Date *</span>
-              <input
-                type="date"
-                required
-                value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 text-sm font-mono text-white focus:outline-none focus:border-[#8B5CF6] min-h-[44px]"
-              />
-            </label>
-          </div>
-
-          {settings?.paymentInfo.screenshotUploadEnabled !== false && (
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[#9CA3AF]">
-                Payment Screenshot (Optional · PNG/JPG/WebP up to 2 MB)
-              </span>
-              <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg bg-[#111827] border border-white/10 min-h-[44px]">
-                <Upload className="w-4 h-4 text-[#A78BFA] shrink-0" />
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(e) => setScreenshotFile(e.target.files?.[0] || null)}
-                  className="text-xs text-[#9CA3AF] file:mr-3 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-[#8B5CF6]/20 file:text-white w-full"
-                />
-              </div>
-            </label>
-          )}
-        </section>
-
-        {/* Step 5: Rules Agreement */}
+        {/* Step 4: Rules Agreement */}
         <section className="bg-esports-card hover-shift rounded-2xl p-6 sm:p-8 space-y-4">
           <div>
-            <span className="font-mono text-xs text-[#A78BFA]">Step 05</span>
+            <span className="font-mono text-xs text-[#A78BFA]">Step 04</span>
             <h2 className="font-display text-2xl font-bold text-white">Declarations &amp; Agreement</h2>
           </div>
 
@@ -817,7 +620,6 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
                 key: 'eligibility' as const,
                 label: `I confirm that all ${squadSize} participant${squadSize === 1 ? ' is a' : 's are'} currently enrolled student${squadSize === 1 ? '' : 's'} of our college with valid College IDs.`,
               },
-              { key: 'refundPolicy' as const, label: `I understand the ₹${entryFee} per-team entry fee, 40%/20%/3rd–5th fee-return prize rules, and refund policy.` },
               { key: 'accuracy' as const, label: 'I confirm that all submitted Roll Numbers, emails, phone numbers, and game UIDs are accurate.' },
             ].map((chk) => (
               <label key={chk.key} className="flex items-start gap-3 cursor-pointer py-1">
@@ -834,7 +636,10 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
         </section>
 
         {error && (
-          <div className="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-sm text-[#EF4444] flex items-start gap-2.5">
+          <div
+            key={error}
+            className="animate-error-shake p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 text-sm text-[#EF4444] flex items-start gap-2.5 shadow-[0_0_20px_-6px_rgba(239,68,68,0.45)]"
+          >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -842,16 +647,17 @@ export const RegistrationView: React.FC<RegistrationViewProps> = ({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
           <div className="text-xs text-[#9CA3AF]">
-            {transactionId.trim()
-              ? `Payment UTR ${transactionId.trim()} will be submitted with your registration.`
-              : `Scan the QR code above and enter your ₹${entryFee} UTR reference to complete registration.`}
+            Free squad registration — no payment or entry fee required.
           </div>
           <button
             type="submit"
             disabled={submitting || !isOpen}
-            className="btn-esports-primary px-8 py-3.5 rounded-lg text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed min-h-[48px]"
+            data-loading={submitting ? 'true' : undefined}
+            className="btn-esports-primary px-8 py-3.5 rounded-lg text-sm font-semibold min-h-[48px]"
           >
-            {submitting ? 'Submitting Squad...' : 'Submit Registration & Payment'}
+            <ButtonSpinner loading={submitting}>
+              <span>Submit Registration</span>
+            </ButtonSpinner>
           </button>
         </div>
       </form>
